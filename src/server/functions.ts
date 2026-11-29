@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import type { AppErrorInfo, Resolution, Result, TraktMovieRef, Viewer } from "@/lib/types";
 import { ConfigError, getEnv } from "./env";
+import { FeedError, fetchDiaryFeed } from "./letterboxd-feed";
 import { type ResolveBatchResult, resolveBatch } from "./resolve";
 import { clearSession, oauthClient, readSession, traktApp, withAccessToken } from "./session";
 import {
@@ -24,6 +25,7 @@ function toErrorInfo(err: unknown): AppErrorInfo {
   if (err instanceof TraktError) {
     return { code: err.code, message: err.message, retryAfter: err.retryAfter };
   }
+  if (err instanceof FeedError) return { code: err.code, message: err.message };
   if (err instanceof ValidationError) return { code: "bad_request", message: err.message };
   console.error(err);
   if (err instanceof ConfigError) {
@@ -96,6 +98,17 @@ export const signOut = createServerFn({ method: "POST" }).handler(async () =>
     return null;
   }),
 );
+
+export const loadDiaryFeed = createServerFn({ method: "POST" })
+  .validator((profile: string) => profile)
+  .handler(({ data }) =>
+    toResult(async () => {
+      const session = await readSession(getEnv());
+      if (!session)
+        throw new TraktError(401, "unauthorized", "Connect your Trakt account to continue.");
+      return fetchDiaryFeed(data, session.viewer.slug || session.viewer.username);
+    }),
+  );
 
 export const loadLibraryPage = createServerFn({ method: "POST" })
   .validator(validateLibraryPage)

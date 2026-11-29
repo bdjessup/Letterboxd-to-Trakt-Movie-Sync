@@ -8,8 +8,8 @@ const STEPS = [
     body: "Sign in on Trakt and give this app permission to update your library. No new account needed.",
   },
   {
-    title: "Bring your Letterboxd export",
-    body: "Download your data from Letterboxd, then drop the ZIP here. We'll read it in your browser.",
+    title: "Choose your Letterboxd source",
+    body: "Enter your username for recent public diary entries, or drop your export ZIP here for your full library.",
   },
   {
     title: "Make it yours, then sync",
@@ -130,8 +130,7 @@ export function Landing({ configured }: { configured: boolean }) {
         </ol>
         <p className="how-note">
           <RepeatIcon className="size-4 shrink-0" />
-          Logged more films? Come back with a fresh export. This is a one-way import, run whenever
-          you need it.
+          Logged more films? Come back and check your saved diary for new entries.
         </p>
       </section>
     </div>

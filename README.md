@@ -1,6 +1,6 @@
 # Letterboxd → Trakt
 
-Copy your Letterboxd diary, ratings and watchlist to [Trakt](https://trakt.tv). Upload the export ZIP, review every change, then sync. Run it again whenever you've logged more films. Only new entries are added.
+Copy your Letterboxd diary, ratings and watchlist to [Trakt](https://trakt.tv). Use a Letterboxd export for your full library, or enter your public username and choose **Check recent diary** for recent entries and their ratings. This browser remembers your profile for the next check. Review the changes, then sync.
 
 Built with [TanStack Start](https://tanstack.com/start) and deployed to [Cloudflare Workers](https://developers.cloudflare.com/workers/).
 
@@ -28,7 +28,7 @@ Trakt allows each user about 1,000 reads per five minutes and one write per seco
 
 - Trakt tokens never reach the browser. They're kept in an encrypted (AES-256-CBC + HMAC), `HttpOnly`, `SameSite=Lax` session cookie, refreshed before they expire, and revoked on sign-out.
 - OAuth uses a one-time `state` value to prevent login CSRF. Server functions are protected by TanStack Start's CSRF middleware.
-- The server only calls fixed Trakt endpoints with validated input. There's no general-purpose proxy.
+- The server calls fixed Trakt endpoints and fetches public diary feeds from Letterboxd using a validated username.
 - Responses carry a Content Security Policy, `X-Frame-Options: DENY`, `nosniff`, HSTS and related headers.
 - Nothing about your library is stored on the server.
 

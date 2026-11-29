@@ -1,5 +1,6 @@
 import { createFileRoute, getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { DiarySource } from "@/components/diary-source";
 import { DoneStep } from "@/components/done-step";
 import { Faq } from "@/components/faq";
 import { Landing } from "@/components/landing";
@@ -31,6 +32,16 @@ export const Route = createFileRoute("/")({
 
 function Home() {
   const { viewer, configured } = root.useLoaderData();
+  return (
+    <AccountHome
+      key={viewer?.slug || viewer?.username || ""}
+      viewer={viewer}
+      configured={configured}
+    />
+  );
+}
+
+function AccountHome({ viewer, configured }: { viewer: Viewer | null; configured: boolean }) {
   const { auth_error } = Route.useSearch();
   const navigate = useNavigate();
   const engine = useSyncEngine(viewer);
@@ -105,6 +116,14 @@ function Workflow({ engine, viewer }: { engine: SyncEngine; viewer: Viewer }) {
         </span>
       </div>
       <Stepper stage={stage} />
+      {engine.imported?.feed?.possibleGap && (stage === "options" || stage === "review") && (
+        <div className="mb-4">
+          <Alert tone="warn" title="Your diary feed may have missed entries">
+            Two checks had no diary entries in common. Use a full Letterboxd export to catch up on
+            films between them.
+          </Alert>
+        </div>
+      )}
       {error && (
         <div className="mb-4">
           <Alert
@@ -123,11 +142,21 @@ function Workflow({ engine, viewer }: { engine: SyncEngine; viewer: Viewer }) {
           </Alert>
         </div>
       )}
-      {stage === "upload" && <UploadStep engine={engine} />}
+      {stage === "upload" && (
+        <div className="space-y-4">
+          <DiarySource key={engine.diaryProfile} engine={engine} />
+          <UploadStep engine={engine} />
+        </div>
+      )}
       {stage === "options" && <OptionsStep engine={engine} />}
       {(stage === "analyzing" || stage === "syncing") && <ProgressStep engine={engine} />}
       {stage === "review" && <ReviewStep engine={engine} />}
       {stage === "done" && <DoneStep engine={engine} viewer={viewer} />}
+      {(stage === "options" || stage === "done") && !engine.imported?.feed && (
+        <div className="mt-4">
+          <DiarySource key={engine.diaryProfile} engine={engine} />
+        </div>
+      )}
     </div>
   );
 }

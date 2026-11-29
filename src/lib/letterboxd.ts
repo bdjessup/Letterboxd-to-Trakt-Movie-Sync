@@ -1,6 +1,7 @@
 import { unzipSync } from "fflate";
 import Papa from "papaparse";
 import { isIsoDate } from "./dates";
+import { applyDiaryEntries } from "./diary";
 import { filmKey } from "./matching";
 import type { DatedFilm, DiaryEntry, Film, FilmRating, LetterboxdImport } from "./types";
 
@@ -182,20 +183,7 @@ export function buildImport(files: SourceFile[], sourceName: string): Letterboxd
     );
   }
 
-  diary.sort((a, b) => a.watchedDate.localeCompare(b.watchedDate));
-
-  // ratings.csv holds current ratings. Without it (e.g. only diary.csv was uploaded),
-  // fall back to each film's most recent rated diary entry.
-  if (!sawRatingsFile) {
-    for (const entry of diary) {
-      if (entry.rating != null) {
-        ratings[entry.filmKey] = { rating: entry.rating, date: entry.watchedDate };
-      }
-    }
-  }
-
-  // Every diary film counts as watched, even when watched.csv wasn't uploaded.
-  for (const entry of diary) watched[entry.filmKey] ??= { date: entry.watchedDate };
+  applyDiaryEntries(diary, watched, sawRatingsFile ? null : ratings);
 
   if (Object.keys(films).length === 0) {
     throw new ImportError("The export doesn't contain any films yet.");

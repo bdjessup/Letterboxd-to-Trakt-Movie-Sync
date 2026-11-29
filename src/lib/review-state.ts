@@ -137,7 +137,9 @@ export function saveImportReview(
         imported,
         {
           resolutions: saved?.resolutions ?? review.resolutions,
-          decisions: review.decisions,
+          // A refresh can finish after another tab has edited this diary's selections.
+          decisions:
+            previous && imported ? (saved?.decisions ?? review.decisions) : review.decisions,
           importedAt: imported?.importedAt ?? null,
         },
       ];

@@ -7,11 +7,11 @@ export function UploadStep({ engine }: { engine: SyncEngine }) {
   const [dragging, setDragging] = useState(false);
   const inputId = useId();
   const hintId = `${inputId}-hint`;
-  const busy = engine.busyReading;
+  const busy = engine.reading === "file";
 
   const take = (files: FileList | null | undefined) => {
     const file = files?.[0];
-    if (file && !busy) void engine.actions.loadFile(file);
+    if (file && !engine.reading) void engine.actions.loadFile(file);
   };
 
   const onDrop = (e: DragEvent) => {
@@ -23,10 +23,10 @@ export function UploadStep({ engine }: { engine: SyncEngine }) {
   return (
     <Card aria-labelledby="upload-title" aria-busy={busy}>
       <h2 id="upload-title" className="text-xl font-semibold tracking-tight">
-        Bring your Letterboxd films
+        Import a Letterboxd export
       </h2>
       <p className="mt-2 text-sm text-ink-3">
-        One export is all you need. Here's where to find it.
+        Use a ZIP for your full history, ratings and watchlist, or choose an individual CSV.
       </p>
       <div className="upload-layout">
         <ol className="export-instructions">
@@ -92,7 +92,7 @@ export function UploadStep({ engine }: { engine: SyncEngine }) {
             accept=".zip,.csv,application/zip,text/csv"
             aria-describedby={hintId}
             className="sr-only"
-            disabled={busy}
+            disabled={engine.reading !== null}
             onChange={(e) => {
               take(e.target.files);
               e.target.value = "";

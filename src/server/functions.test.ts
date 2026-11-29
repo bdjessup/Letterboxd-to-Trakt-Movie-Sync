@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Resolution, Viewer } from "@/lib/types";
 import type { AppEnv } from "./env";
-import { resolveFilms } from "./functions";
+import { loadDiaryFeed, resolveFilms } from "./functions";
 import { resolveBatch } from "./resolve";
-import { withAccessToken } from "./session";
+import { readSession, withAccessToken } from "./session";
 import { TraktError } from "./trakt";
 
 vi.mock("@tanstack/react-start", () => ({
@@ -85,6 +85,16 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+it("requires a Trakt session before fetching a public diary", async () => {
+  vi.mocked(readSession).mockResolvedValueOnce(null);
+  const fetch = vi.spyOn(globalThis, "fetch");
+  expect(await loadDiaryFeed({ data: "film_fan" })).toMatchObject({
+    ok: false,
+    error: { code: "unauthorized" },
+  });
+  expect(fetch).not.toHaveBeenCalled();
+});
 
 describe("resolveFilms authentication recovery", () => {
   it("returns completed siblings when refreshing the token fails", async () => {
