@@ -2,10 +2,10 @@ import type { ResolveBatchResult } from "@/server/resolve";
 import { CancelledError, callServer } from "./client-api";
 import type { Film, Resolution, Result } from "./types";
 
-interface ResolvePendingOptions {
-  films: Film[];
+interface ResolvePendingOptions<T extends Film> {
+  films: T[];
   signal: AbortSignal;
-  resolve: (films: Film[]) => Promise<Result<ResolveBatchResult>>;
+  resolve: (films: T[]) => Promise<Result<ResolveBatchResult>>;
   onResolved: (resolutions: Record<string, Resolution>) => void;
   onWait?: (until: number | null) => void;
 }
@@ -19,13 +19,13 @@ const invalidReply = (): Result<void> => ({
 });
 
 /** Checkpoint completed films before retrying only the unfinished positions in one batch. */
-export async function resolvePendingFilms({
+export async function resolvePendingFilms<T extends Film>({
   films,
   signal,
   resolve,
   onResolved,
   onWait,
-}: ResolvePendingOptions): Promise<void> {
+}: ResolvePendingOptions<T>): Promise<void> {
   if (signal.aborted) throw new CancelledError("Cancelled");
   if (films.length === 0) return;
   let pending = [...films];
@@ -39,7 +39,7 @@ export async function resolvePendingFilms({
       const batch = result.data;
       if (batch.resolutions.length !== pending.length) return invalidReply();
       const completed: Record<string, Resolution> = {};
-      const unfinished: Film[] = [];
+      const unfinished: T[] = [];
       for (const [index, film] of pending.entries()) {
         const resolution = batch.resolutions[index];
         if (resolution) completed[film.key] = resolution;

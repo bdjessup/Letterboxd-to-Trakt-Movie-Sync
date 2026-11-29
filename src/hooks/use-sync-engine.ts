@@ -3,17 +3,18 @@ import { ApiError, CancelledError } from "@/lib/client-api";
 import { compareImport } from "@/lib/compare-import";
 import { browserTimeZone } from "@/lib/dates";
 import { executeSync } from "@/lib/execute-sync";
+import { DEFAULT_OPTIONS, type PlanOptions } from "@/lib/import-work";
+import { buildPlan, buildRequests, type SyncPlan, type SyncRequests } from "@/lib/plan";
 import {
-  buildPlan,
-  buildRequests,
-  DEFAULT_OPTIONS,
-  type FilmPlan,
-  type PlanOptions,
-  type SyncPlan,
-  type SyncRequests,
-  selectedByDefault,
-} from "@/lib/plan";
-import { load, remove, removeAll, save } from "@/lib/storage";
+  emptyReview,
+  matchFilm,
+  type ReviewState,
+  restoreReview,
+  saveImportReview,
+  saveReview,
+  selectFilms,
+} from "@/lib/review-state";
+import { load, removeAll, save } from "@/lib/storage";
 import type { Progress, SyncOutcome } from "@/lib/sync-run";
 import type {
   AppErrorInfo,
@@ -38,82 +39,66 @@ function toErrorInfo(err: unknown): AppErrorInfo {
   return { code: "unavailable", message: "Something unexpected went wrong. Please try again." };
 }
 
-/** Save `value` after it settles for `delay` ms. */
-function usePersisted<T>(key: string, value: T, enabled: boolean, delay = 0) {
-  useEffect(() => {
-    if (!enabled) return;
-    const timer = setTimeout(() => {
-      if (value === null || value === undefined) void remove(key);
-      else void save(key, value);
-    }, delay);
-    return () => clearTimeout(timer);
-  }, [key, value, enabled, delay]);
-}
-
 export function useSyncEngine(viewer: Viewer | null) {
   const [hydrated, setHydrated] = useState(false);
   const [stage, setStage] = useState<Stage>("upload");
   const [imported, setImported] = useState<LetterboxdImport | null>(null);
   const [options, setOptions] = useState<PlanOptions>(DEFAULT_OPTIONS);
-  const [resolutions, setResolutions] = useState<Record<string, Resolution>>({});
-  const [selection, setSelection] = useState<Record<string, boolean>>({});
+  const [review, setReview] = useState(emptyReview);
   const [library, setLibrary] = useState<TraktLibrary | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<AppErrorInfo | null>(null);
   const [outcome, setOutcome] = useState<SyncOutcome | null>(null);
   const [busyReading, setBusyReading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const reviewRef = useRef(review);
+  const optionsRef = useRef(options);
+  const checkpointTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingMatches = useRef<Record<string, Resolution>>({});
+
+  const updateReview = useCallback((next: ReviewState) => {
+    reviewRef.current = next;
+    setReview(next);
+  }, []);
+
+  const clearCheckpointTimer = useCallback(() => {
+    if (checkpointTimer.current !== null) clearTimeout(checkpointTimer.current);
+    checkpointTimer.current = null;
+    pendingMatches.current = {};
+  }, []);
 
   const timeZone = viewer?.timeZone ?? browserTimeZone();
 
   // Restore saved work so a reload (or reconnecting Trakt) doesn't start over.
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([
-      load<LetterboxdImport>("import"),
-      load<PlanOptions>("options"),
-      load<Record<string, Resolution>>("resolutions"),
-      load<Record<string, boolean>>("selection"),
-    ]).then(([imp, opts, res, sel]) => {
+    void Promise.all([restoreReview(), load<PlanOptions>("options")]).then(([restored, opts]) => {
       if (cancelled) return;
-      if (imp) {
-        setImported(imp);
+      if (restored.imported) {
+        setImported(restored.imported);
         setStage("options");
       }
-      if (opts) setOptions({ ...DEFAULT_OPTIONS, ...opts });
-      if (res) setResolutions(res);
-      if (sel) setSelection(sel);
+      if (opts) {
+        optionsRef.current = { ...DEFAULT_OPTIONS, ...opts };
+        setOptions(optionsRef.current);
+      }
+      updateReview(restored.review);
       setHydrated(true);
     });
     return () => {
       cancelled = true;
       abortRef.current?.abort();
+      clearCheckpointTimer();
     };
-  }, []);
+  }, [clearCheckpointTimer, updateReview]);
 
-  usePersisted("import", imported, hydrated);
-  usePersisted("options", options, hydrated);
-  usePersisted("selection", selection, hydrated, 300);
-  usePersisted("resolutions", resolutions, hydrated, 1_000);
-
+  const { decisions, resolutions } = review;
   const plan: SyncPlan | null = useMemo(() => {
     if (!imported || !library || (stage !== "review" && stage !== "syncing")) return null;
-    return buildPlan(imported, resolutions, library, options, timeZone);
-  }, [imported, library, resolutions, options, timeZone, stage]);
+    return buildPlan(imported, resolutions, library, options, timeZone, decisions);
+  }, [imported, library, resolutions, options, timeZone, stage, decisions]);
 
-  const isSelected = useCallback(
-    (f: FilmPlan) => selection[f.film.key] ?? selectedByDefault(f),
-    [selection],
-  );
-
-  const requests: SyncRequests | null = useMemo(
-    () => (plan ? buildRequests(plan, isSelected) : null),
-    [plan, isSelected],
-  );
-
-  // analyze() reads the latest matches when it starts without re-creating itself per batch.
-  const resolutionsRef = useRef(resolutions);
-  resolutionsRef.current = resolutions;
+  const requests: SyncRequests | null = useMemo(() => (plan ? buildRequests(plan) : null), [plan]);
 
   const beginTask = useCallback(() => {
     abortRef.current?.abort();
@@ -136,8 +121,11 @@ export function useSyncEngine(viewer: Viewer | null) {
         const { readExportFile } = await import("@/lib/letterboxd");
         const imp = await readExportFile(file);
         if (signal.aborted) return;
+        clearCheckpointTimer();
+        const next = { ...reviewRef.current, decisions: {} };
+        updateReview(next);
+        void saveImportReview(imp, next);
         setImported(imp);
-        setSelection({});
         setLibrary(null);
         setOutcome(null);
         setStage("options");
@@ -148,11 +136,14 @@ export function useSyncEngine(viewer: Viewer | null) {
         if (abortRef.current?.signal === signal) setBusyReading(false);
       }
     },
-    [beginTask],
+    [beginTask, clearCheckpointTimer, updateReview],
   );
 
   const updateOptions = useCallback((patch: Partial<PlanOptions>) => {
-    setOptions((o) => ({ ...o, ...patch }));
+    const next = { ...optionsRef.current, ...patch };
+    optionsRef.current = next;
+    setOptions(next);
+    void save("options", next);
   }, []);
 
   // ---------------------------------------------------------------------------------
@@ -161,6 +152,14 @@ export function useSyncEngine(viewer: Viewer | null) {
   const analyze = useCallback(async () => {
     if (!imported) return;
     const signal = beginTask();
+    const baseline = reviewRef.current;
+    const checkpointMatches = () => {
+      const found = pendingMatches.current;
+      clearCheckpointTimer();
+      if (Object.keys(found).length) {
+        void saveReview(imported, baseline, { kind: "compare", resolutions: found });
+      }
+    };
     setStage("analyzing");
     setOutcome(null);
     try {
@@ -168,29 +167,44 @@ export function useSyncEngine(viewer: Viewer | null) {
         imported,
         options,
         signal,
-        getResolutions: () => resolutionsRef.current,
+        getResolutions: () => reviewRef.current.resolutions,
         readPage: (data) => loadLibraryPage({ data }),
         resolve: (films) =>
-          resolveFilms({ data: { films: films.map(({ title, year }) => ({ title, year })) } }),
+          resolveFilms({
+            data: {
+              films: films.map(({ title, year, exactIdentityConflict }) => ({
+                title,
+                year,
+                exactIdentityConflict,
+              })),
+            },
+          }),
         onResolved: (found) => {
-          if (abortRef.current?.signal === signal && !signal.aborted)
-            setResolutions((prev) => ({ ...prev, ...found }));
+          if (abortRef.current?.signal !== signal || signal.aborted) return;
+          const previous = reviewRef.current;
+          updateReview({ ...previous, resolutions: { ...previous.resolutions, ...found } });
+          Object.assign(pendingMatches.current, found);
+          if (checkpointTimer.current === null) {
+            checkpointTimer.current = setTimeout(checkpointMatches, 1_000);
+          }
         },
         onProgress: (next) => {
           if (abortRef.current?.signal === signal && !signal.aborted) setProgress(next);
         },
       });
       if (abortRef.current?.signal !== signal || signal.aborted) return;
+      checkpointMatches();
       setLibrary(lib);
       setProgress(null);
       setStage("review");
     } catch (err) {
       if (abortRef.current?.signal !== signal) return;
+      checkpointMatches();
       setProgress(null);
       setStage("options");
       if (!(err instanceof CancelledError)) setError(toErrorInfo(err));
     }
-  }, [imported, options, beginTask]);
+  }, [imported, options, beginTask, clearCheckpointTimer, updateReview]);
 
   // ---------------------------------------------------------------------------------
   // Sync
@@ -219,21 +233,31 @@ export function useSyncEngine(viewer: Viewer | null) {
   // ---------------------------------------------------------------------------------
   // Review edits
 
-  const setFilmSelected = useCallback((keys: string[], selected: boolean) => {
-    setSelection((prev) => {
-      const next = { ...prev };
-      for (const k of keys) next[k] = selected;
-      return next;
-    });
-  }, []);
+  const setFilmSelected = useCallback(
+    (keys: string[], selected: boolean) => {
+      if (!imported) return;
+      const previous = reviewRef.current;
+      const next = selectFilms(previous, keys, selected);
+      const decisions: ReviewState["decisions"] = {};
+      for (const key of keys) {
+        const decision = next.decisions[key];
+        if (decision !== undefined) decisions[key] = decision;
+      }
+      updateReview(next);
+      void saveReview(imported, previous, { kind: "selection", decisions });
+    },
+    [imported, updateReview],
+  );
 
-  const setManualMatch = useCallback((key: string, movie: TraktMovieRef | null) => {
-    setResolutions((prev) => ({
-      ...prev,
-      [key]: movie ? { status: "matched", movie, confidence: "manual" } : { status: "not_found" },
-    }));
-    setSelection((prev) => ({ ...prev, [key]: movie !== null }));
-  }, []);
+  const setManualMatch = useCallback(
+    (key: string, movie: TraktMovieRef | null) => {
+      if (!imported) return;
+      const previous = reviewRef.current;
+      updateReview(matchFilm(previous, key, movie));
+      void saveReview(imported, previous, { kind: "manual", key, movie });
+    },
+    [imported, updateReview],
+  );
 
   const backToOptions = useCallback(() => {
     abortRef.current?.abort();
@@ -244,30 +268,35 @@ export function useSyncEngine(viewer: Viewer | null) {
   const startOver = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
+    clearCheckpointTimer();
+    const next = { ...reviewRef.current, decisions: {} };
+    updateReview(next);
+    void saveImportReview(null, next, imported);
     setImported(null);
     setBusyReading(false);
     setLibrary(null);
-    setSelection({});
     setOutcome(null);
     setError(null);
     setStage("upload");
-  }, []);
+  }, [clearCheckpointTimer, imported, updateReview]);
 
   /** Forget everything stored in this browser, including cached matches. */
   const forgetEverything = useCallback(async () => {
     abortRef.current?.abort();
     abortRef.current = null;
-    await removeAll();
+    clearCheckpointTimer();
+    const forgetting = removeAll();
     setImported(null);
     setBusyReading(false);
     setLibrary(null);
-    setResolutions({});
-    setSelection({});
+    updateReview(emptyReview());
+    optionsRef.current = DEFAULT_OPTIONS;
     setOptions(DEFAULT_OPTIONS);
     setOutcome(null);
     setError(null);
     setStage("upload");
-  }, []);
+    await forgetting;
+  }, [clearCheckpointTimer, updateReview]);
 
   return {
     hydrated,
@@ -282,7 +311,6 @@ export function useSyncEngine(viewer: Viewer | null) {
     outcome,
     busyReading,
     timeZone,
-    isSelected,
     actions: {
       loadFile,
       updateOptions,

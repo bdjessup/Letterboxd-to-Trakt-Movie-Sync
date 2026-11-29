@@ -1,4 +1,12 @@
-import type { HistoryItem, LibraryKind, PushRequest, RatingItem, WatchlistItem } from "@/lib/types";
+import {
+  type HistoryItem,
+  LIBRARY_KINDS,
+  type LibraryKind,
+  type PushRequest,
+  type RatingItem,
+  type WatchlistItem,
+} from "@/lib/types";
+import type { FilmQuery } from "./resolve";
 
 /** Most films a single resolve call accepts (keeps each Worker invocation well under its subrequest limit). */
 export const MAX_RESOLVE_BATCH = 8;
@@ -56,11 +64,15 @@ function timestamp(value: unknown): string {
   return new Date(ms).toISOString();
 }
 
-export function validateFilmQueries(input: unknown): { title: string; year: number | null }[] {
+export function validateFilmQueries(input: unknown): FilmQuery[] {
   const { films } = object(input);
   return array(films, MAX_RESOLVE_BATCH).map((f) => {
     const o = object(f);
-    return { title: title(o.title), year: year(o.year) };
+    const film = { title: title(o.title), year: year(o.year) };
+    const conflict = o.exactIdentityConflict;
+    if (conflict === undefined) return film;
+    if (typeof conflict !== "boolean") fail("Invalid identity conflict flag");
+    return { ...film, exactIdentityConflict: conflict };
   });
 }
 
@@ -68,8 +80,6 @@ export function validateSearch(input: unknown): { query: string; year: number | 
   const o = object(input);
   return { query: title(o.query), year: year(o.year) };
 }
-
-const LIBRARY_KINDS: LibraryKind[] = ["history", "ratings", "watchlist"];
 
 export function validateLibraryPage(input: unknown): { kind: LibraryKind; page: number } {
   const o = object(input);

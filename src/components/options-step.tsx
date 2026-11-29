@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { SyncEngine } from "@/hooks/use-sync-engine";
 import { TRAKT_READS_PER_SECOND } from "@/lib/client-api";
 import { formatDuration, plural } from "@/lib/format";
-import { filmsToResolve } from "@/lib/plan";
+import { selectImportWork } from "@/lib/import-work";
 import { summarizeImport } from "@/lib/summary";
 import { ArrowRightIcon, CheckIcon, FilmIcon } from "./icons";
 import { Button, Card, Switch } from "./ui";
@@ -12,17 +12,15 @@ export function OptionsStep({ engine }: { engine: SyncEngine }) {
   const { updateOptions, analyze, startOver } = engine.actions;
 
   const summary = useMemo(() => (imported ? summarizeImport(imported) : null), [imported]);
-  const unmatched = useMemo(
-    () =>
-      imported
-        ? filmsToResolve(imported, options).filter((f) => resolutions[f.key]?.status !== "matched")
-            .length
-        : 0,
-    [imported, options, resolutions],
+  const work = useMemo(
+    () => (imported ? selectImportWork(imported, options) : null),
+    [imported, options],
   );
 
-  if (!imported || !summary) return null;
-  const nothingChosen = !options.history && !options.ratings && !options.watchlist;
+  if (!imported || !summary || !work) return null;
+  const historyAvailable = summary.diaryEntries > 0 || summary.undated > 0;
+  const nothingChosen = work.films.length === 0;
+  const unmatched = work.films.filter((film) => resolutions[film.key]?.status !== "matched").length;
   const shortest = formatDuration((unmatched / TRAKT_READS_PER_SECOND) * 1000);
   const longest = formatDuration((unmatched / TRAKT_READS_PER_SECOND) * 2000);
   const estimate = shortest === longest ? shortest : `${shortest} to ${longest}`;
@@ -58,9 +56,9 @@ export function OptionsStep({ engine }: { engine: SyncEngine }) {
 
       <div className="mt-4 divide-y divide-line">
         <Switch
-          checked={options.history}
+          checked={historyAvailable && options.history}
           onChange={(history) => updateOptions({ history })}
-          disabled={summary.diaryEntries === 0 && summary.undated === 0}
+          disabled={!historyAvailable}
           label="Watch history"
           description={
             summary.diaryEntries > 0
@@ -81,7 +79,7 @@ export function OptionsStep({ engine }: { engine: SyncEngine }) {
           </div>
         )}
         <Switch
-          checked={options.ratings}
+          checked={summary.ratings > 0 && options.ratings}
           onChange={(ratings) => updateOptions({ ratings })}
           disabled={summary.ratings === 0}
           label="Ratings"
@@ -92,7 +90,7 @@ export function OptionsStep({ engine }: { engine: SyncEngine }) {
           }
         />
         <Switch
-          checked={options.watchlist}
+          checked={summary.watchlist > 0 && options.watchlist}
           onChange={(watchlist) => updateOptions({ watchlist })}
           disabled={summary.watchlist === 0}
           label="Watchlist"
@@ -107,7 +105,7 @@ export function OptionsStep({ engine }: { engine: SyncEngine }) {
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-ink-3">
           {nothingChosen
-            ? "Choose at least one category to continue."
+            ? "Choose a category with films to check."
             : unmatched > 0
               ? `Matching ${plural(unmatched, "film")} on Trakt takes ${estimate}. Trakt pauses can add time. Nothing is changed until you confirm.`
               : "Nothing is changed on Trakt until you confirm."}

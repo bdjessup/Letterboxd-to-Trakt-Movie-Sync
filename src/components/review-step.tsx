@@ -47,7 +47,7 @@ function Stat({ label, value, detail }: { label: string; value: number; detail?:
 }
 
 export function ReviewStep({ engine }: { engine: SyncEngine }) {
-  const { plan, requests, options, isSelected } = engine;
+  const { plan, requests, options } = engine;
   const { setFilmSelected, setManualMatch, updateOptions, sync, backToOptions } = engine.actions;
 
   const groups = useMemo(() => {
@@ -100,7 +100,7 @@ export function ReviewStep({ engine }: { engine: SyncEngine }) {
 
   const total = countRequests(requests);
   const selectable = visible.filter((f) => f.status === "sync");
-  const allSelected = selectable.length > 0 && selectable.every(isSelected);
+  const allSelected = selectable.length > 0 && selectable.every((film) => film.selected);
   const conflicts = plan.counts.ratingConflicts;
 
   const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -137,21 +137,21 @@ export function ReviewStep({ engine }: { engine: SyncEngine }) {
         </div>
 
         <div className="mt-5 grid auto-cols-fr grid-flow-col gap-2 sm:gap-3">
-          {options.history && (
+          {plan.categories.history && (
             <Stat
               label="Plays to add"
               value={requests.history.length}
               detail={`${formatNumber(stats.playsOnTrakt)} already on Trakt`}
             />
           )}
-          {options.ratings && (
+          {plan.categories.ratings && (
             <Stat
               label="Ratings to add"
               value={requests.ratings.length}
               detail={`${formatNumber(stats.ratingsSame)} already match${conflicts ? ` · ${formatNumber(conflicts)} differ` : ""}`}
             />
           )}
-          {options.watchlist && (
+          {plan.categories.watchlist && (
             <Stat
               label="Watchlist to add"
               value={requests.watchlist.length}
@@ -161,7 +161,7 @@ export function ReviewStep({ engine }: { engine: SyncEngine }) {
         </div>
 
         <div className="mt-4 divide-y divide-line">
-          {options.ratings && (conflicts > 0 || options.overwriteRatings) && (
+          {plan.categories.ratings && (conflicts > 0 || options.overwriteRatings) && (
             <Switch
               checked={options.overwriteRatings}
               onChange={(overwriteRatings) => updateOptions({ overwriteRatings })}
@@ -169,7 +169,7 @@ export function ReviewStep({ engine }: { engine: SyncEngine }) {
               description={`${plural(conflicts, "film has", "films have")} a different rating on Trakt. By default, Trakt's rating is kept.`}
             />
           )}
-          {options.history && (
+          {plan.categories.history && (
             <Switch
               checked={options.skipWatchedFilms}
               onChange={(skipWatchedFilms) => updateOptions({ skipWatchedFilms })}
@@ -185,8 +185,8 @@ export function ReviewStep({ engine }: { engine: SyncEngine }) {
               tone="warn"
               title={`${plural(groups.review.length, "film needs", "films need")} a quick check`}
             >
-              These matched a Trakt movie with a slightly different title or year. They're left out
-              until you tick them in “Check matches”.
+              In “Check matches”, open the suggested Trakt film to verify it. Tick it to include its
+              changes, or choose “Change” to pick a different film.
             </Alert>
           </div>
         )}
@@ -284,12 +284,7 @@ export function ReviewStep({ engine }: { engine: SyncEngine }) {
               {query ? "No films match your search." : TABS.find((t) => t.id === tab)?.empty}
             </p>
           ) : (
-            <VirtualFilmList
-              films={visible}
-              isSelected={isSelected}
-              onToggle={onToggle}
-              onMatch={setMatching}
-            />
+            <VirtualFilmList films={visible} onToggle={onToggle} onMatch={setMatching} />
           )}
         </div>
       </Card>
@@ -323,12 +318,10 @@ export function ReviewStep({ engine }: { engine: SyncEngine }) {
 
 function VirtualFilmList({
   films,
-  isSelected,
   onToggle,
   onMatch,
 }: {
   films: FilmPlan[];
-  isSelected: (f: FilmPlan) => boolean;
   onToggle: (key: string, selected: boolean) => void;
   onMatch: (f: FilmPlan) => void;
 }) {
@@ -371,7 +364,7 @@ function VirtualFilmList({
             className="absolute top-0 left-0 w-full border-b border-line last:border-b-0"
             style={{ transform: `translateY(${item.start - scrollMargin}px)` }}
           >
-            <FilmRow f={f} selected={isSelected(f)} onToggle={onToggle} onMatch={onMatch} />
+            <FilmRow f={f} onToggle={onToggle} onMatch={onMatch} />
           </li>
         );
       })}

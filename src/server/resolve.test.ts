@@ -47,6 +47,28 @@ describe("resolveFilm", () => {
     });
   });
 
+  it("shares exact cache entries for repeated hits with the same ID", async () => {
+    serveCatalog([
+      [10, "Heat", 1995],
+      [10, "Heat", 1995],
+    ]);
+    const entries = new Map<string, Response>();
+    vi.stubGlobal("caches", {
+      default: {
+        match: async (key: string) => entries.get(key)?.clone(),
+        put: async (key: string, response: Response) => entries.set(key, response),
+      },
+    });
+    const film = { title: "Heat", year: 1995 };
+    const first = await resolveFilm(app, "tok", film);
+    expect(first).toMatchObject({
+      calls: 1,
+      resolution: { status: "matched", confidence: "exact", movie: { trakt: 10 } },
+    });
+    expect(await resolveFilm(app, "tok", film)).toEqual({ ...first, calls: 0 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("falls back to a search without the year for off-by-one releases", async () => {
     serveCatalog(catalog);
     const out = await resolveFilm(app, "tok", { title: "Parasite", year: 2020 });
@@ -66,6 +88,68 @@ describe("resolveFilm", () => {
     serveCatalog(catalog);
     const out = await resolveFilm(app, "tok", { title: "Unknown", year: null });
     expect(out.calls).toBe(1);
+  });
+
+  it.each([
+    [10, 20],
+    [20, 10],
+  ])("ignores stale exact cache entries and never caches a collision (%i, %i)", async (a, b) => {
+    serveCatalog([
+      [a, "Heat", 1995],
+      [b, "Heat", 1995],
+    ]);
+    const match = vi.fn(async (key: string) =>
+      key.includes("/v1/")
+        ? Response.json({ trakt: a, title: "Heat", year: 1995, slug: "old" })
+        : undefined,
+    );
+    const put = vi.fn();
+    vi.stubGlobal("caches", { default: { match, put } });
+
+    expect(await resolveFilm(app, "tok", { title: "Heat", year: 1995 })).toMatchObject({
+      calls: 2,
+      resolution: { status: "matched", confidence: "likely", movie: { trakt: a } },
+    });
+    expect(match).toHaveBeenCalledExactlyOnceWith(
+      "https://edge-cache.invalid/resolve/v2/heat%7C1995",
+    );
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("retains collision evidence when the broader search only returns one of the IDs", async () => {
+    const one = { movie: { title: "Heat", year: 1995, ids: { trakt: 10 } } };
+    const two = { movie: { title: "Heat", year: 1995, ids: { trakt: 20 } } };
+    fetchMock
+      .mockResolvedValueOnce(Response.json([one, two]))
+      .mockResolvedValueOnce(Response.json([two]));
+    const put = vi.fn();
+    vi.stubGlobal("caches", { default: { match: vi.fn(), put } });
+
+    expect(await resolveFilm(app, "tok", { title: "Heat", year: 1995 })).toMatchObject({
+      calls: 2,
+      resolution: { status: "matched", confidence: "likely", movie: { trakt: 10 } },
+    });
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("suggests a tied title and year over an unrelated top hit from the first search", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json([{ movie: { title: "Another Film", year: 1995, ids: { trakt: 30 } } }]),
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          [10, 20].map((trakt) => ({ movie: { title: "Heat", year: 1995, ids: { trakt } } })),
+        ),
+      );
+    const put = vi.fn();
+    vi.stubGlobal("caches", { default: { match: vi.fn(), put } });
+
+    expect(await resolveFilm(app, "tok", { title: "Heat", year: 1995 })).toMatchObject({
+      calls: 2,
+      resolution: { status: "matched", confidence: "likely", movie: { trakt: 10 } },
+    });
+    expect(put).not.toHaveBeenCalled();
   });
 });
 

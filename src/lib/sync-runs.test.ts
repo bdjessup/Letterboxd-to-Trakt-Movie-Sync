@@ -2,7 +2,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import { CancelledError } from "./client-api";
 import { compareImport } from "./compare-import";
 import { executeSync } from "./execute-sync";
-import { DEFAULT_OPTIONS, type SyncRequests } from "./plan";
+import { DEFAULT_OPTIONS } from "./import-work";
+import { buildImport } from "./letterboxd";
+import { buildPlan, buildRequests, type SyncRequests } from "./plan";
 import type { LetterboxdImport, PushResult, Resolution, Result } from "./types";
 
 const movie = { trakt: 1, slug: "one", title: "One", year: 2001 };
@@ -32,6 +34,107 @@ const requests = (): SyncRequests => ({
   watchlist: [],
 });
 afterEach(() => vi.useRealTimers());
+
+const diaryPlay = { trakt: 2, watchedAt: "2024-01-02T12:00:00.000Z" };
+it.each([
+  {
+    name: "ratings.csv",
+    csv: "Name,Year,Rating\nOne,2001,2\nTwo,2002,4",
+    lists: ["ratings"],
+    categories: { history: false, ratings: true, watchlist: false },
+    writes: { history: [], ratings: [{ trakt: 2, rating: 8, ratedAt: undefined }], watchlist: [] },
+  },
+  {
+    name: "watchlist.csv",
+    csv: "Name,Year\nOne,2001\nTwo,2002",
+    lists: ["history", "watchlist"],
+    categories: { history: false, ratings: false, watchlist: true },
+    writes: { history: [], ratings: [], watchlist: [{ trakt: 2 }] },
+  },
+  {
+    name: "diary.csv",
+    csv: "Name,Year,Watched Date\nOne,2001,2024-01-01\nTwo,2002,2024-01-02",
+    lists: ["history"],
+    categories: { history: true, ratings: false, watchlist: false },
+    writes: { history: [diaryPlay], ratings: [], watchlist: [] },
+  },
+  {
+    name: "diary.csv",
+    csv: "Name,Year,Watched Date,Rating\nOne,2001,2024-01-01,2\nTwo,2002,2024-01-02,4",
+    lists: ["history", "ratings"],
+    categories: { history: true, ratings: true, watchlist: false },
+    writes: {
+      history: [diaryPlay],
+      ratings: [{ trakt: 2, rating: 8, ratedAt: diaryPlay.watchedAt }],
+      watchlist: [],
+    },
+  },
+])(
+  "reads $lists for $name with untouched defaults",
+  async ({ name, csv, lists, categories, writes }) => {
+    const exported = buildImport([{ name, text: csv }], name);
+    const found: Record<string, Resolution> = {};
+    const readPage = vi.fn<Parameters<typeof compareImport>[0]["readPage"]>(
+      async ({ kind, page }) => {
+        const pageInfo = { page, pageCount: 1, movies: [movie] };
+        if (kind === "ratings") return { ok: true, data: { ...pageInfo, kind, items: [[1, 7]] } };
+        if (kind === "history")
+          return { ok: true, data: { ...pageInfo, kind, items: [[1, "2024-01-01T12:00:00Z"]] } };
+        return { ok: true, data: { ...pageInfo, kind, movies: [], items: [] } };
+      },
+    );
+    const resolve = vi.fn<Parameters<typeof compareImport>[0]["resolve"]>(async (films) => ({
+      ok: true,
+      data: {
+        status: "complete",
+        resolutions: films.map(() => ({
+          status: "matched",
+          confidence: "exact",
+          movie: { trakt: 2, slug: "two", title: "Two", year: 2002 },
+        })),
+        calls: 1,
+        cacheHits: 0,
+      },
+    }));
+
+    const library = await compareImport({
+      imported: exported,
+      options: DEFAULT_OPTIONS,
+      signal: new AbortController().signal,
+      getResolutions: () => found,
+      readPage,
+      resolve,
+      onResolved: (batch) => Object.assign(found, batch),
+      onProgress: vi.fn(),
+    });
+    expect(readPage.mock.calls.map(([request]) => request.kind)).toEqual(lists);
+    expect(resolve.mock.calls.map(([films]) => films.map((film) => film.title))).toEqual([["Two"]]);
+    const plan = buildPlan(exported, found, library, DEFAULT_OPTIONS, "UTC");
+    expect(plan.categories).toEqual(categories);
+    expect(buildRequests(plan)).toEqual(writes);
+  },
+);
+
+it("skips all account reads when the export only contains unselected undated watches", async () => {
+  const imported = buildImport(
+    [{ name: "watched.csv", text: "Name,Year,Date\nOne,2001,2024-01-01" }],
+    "watched.csv",
+  );
+  const readPage = vi.fn<Parameters<typeof compareImport>[0]["readPage"]>();
+  const resolve = vi.fn<Parameters<typeof compareImport>[0]["resolve"]>();
+  await compareImport({
+    imported,
+    options: DEFAULT_OPTIONS,
+    signal: new AbortController().signal,
+    getResolutions: () => ({}),
+    readPage,
+    resolve,
+    onResolved: vi.fn(),
+    onProgress: vi.fn(),
+  });
+  expect(readPage).not.toHaveBeenCalled();
+  expect(resolve).not.toHaveBeenCalled();
+});
 
 it("combines paginated library reuse, manual matches and remaining catalog work", async () => {
   const found: Record<string, Resolution> = {

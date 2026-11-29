@@ -1,15 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_OPTIONS, type PlanOptions, selectImportWork } from "./import-work";
 import { filmKey } from "./matching";
-import {
-  buildPlan,
-  buildRequests,
-  DEFAULT_OPTIONS,
-  type FilmPlan,
-  filmsToResolve,
-  type PlanOptions,
-  reviewGroup,
-  selectedByDefault,
-} from "./plan";
+import { buildPlan, buildRequests, type FilmPlan, reviewGroup } from "./plan";
 import type { LetterboxdImport, Resolution, TraktLibrary } from "./types";
 
 const TZ = "America/Los_Angeles";
@@ -46,12 +38,14 @@ const PAST_LIVES = filmKey("Past Lives", 2023);
 const OLD_BOY = filmKey("Old Boy", 2003);
 const MYSTERY = filmKey("Mystery", 2010);
 
+const heatMatch: Resolution = {
+  status: "matched",
+  confidence: "exact",
+  movie: { trakt: 1, slug: "heat-1995", title: "Heat", year: 1995 },
+};
+
 const resolutions: Record<string, Resolution> = {
-  [HEAT]: {
-    status: "matched",
-    confidence: "exact",
-    movie: { trakt: 1, slug: "heat-1995", title: "Heat", year: 1995 },
-  },
+  [HEAT]: heatMatch,
   [DUNE]: {
     status: "matched",
     confidence: "exact",
@@ -121,10 +115,42 @@ describe("history", () => {
     expect(heat.status).toBe("synced");
   });
 
+  it.each([false, true])(
+    "covers both dates when midnight is also a local evening (reverse: %s)",
+    (reverse) => {
+      const imp = makeImport({ diary: [diary(HEAT, "2024-01-01"), diary(HEAT, "2024-01-02")] });
+      const plays = ["2024-01-02T00:00:00.000Z", "2024-01-01T20:00:00.000Z"];
+      const library = { ...emptyLibrary, plays: { 1: reverse ? plays.toReversed() : plays } };
+      const result = plan(imp, library);
+      expect(find(result.films, HEAT).playsOnTrakt).toBe(2);
+      expect(buildRequests(result).history).toEqual([]);
+    },
+  );
+
+  it("reassigns multiple midnight plays to cover viewings on consecutive days", () => {
+    const imp = makeImport({
+      diary: ["02", "03", "04", "01"].map((day) => diary(HEAT, `2024-01-${day}`)),
+    });
+    const library = {
+      ...emptyLibrary,
+      plays: {
+        1: [
+          "2024-01-02T00:00:00.000Z",
+          "2024-01-03T00:00:00.000Z",
+          "2024-01-04T00:00:00.000Z",
+          "2024-01-04T20:00:00.000Z",
+        ],
+      },
+    };
+    const result = plan(imp, library);
+    expect(find(result.films, HEAT).playsOnTrakt).toBe(4);
+    expect(buildRequests(result).history).toEqual([]);
+  });
+
   it("doesn't mistake an evening play for a viewing on the next local day", () => {
     const imp = makeImport({ diary: [diary(HEAT, "2024-01-02")] });
     const library: TraktLibrary = { ...emptyLibrary, plays: { 1: ["2024-01-02T04:00:00.000Z"] } };
-    const requests = buildRequests(plan(imp, library), selectedByDefault);
+    const requests = buildRequests(plan(imp, library));
     expect(requests.history).toEqual([{ trakt: 1, watchedAt: "2024-01-02T20:00:00.000Z" }]);
   });
 
@@ -142,7 +168,7 @@ describe("history", () => {
     const imp = makeImport({
       diary: [diary(HEAT, "2024-01-01", "a"), diary(HEAT, "2024-01-01", "b")],
     });
-    const requests = buildRequests(plan(imp), selectedByDefault);
+    const requests = buildRequests(plan(imp));
     expect(requests.history).toEqual([
       { trakt: 1, watchedAt: "2024-01-01T20:00:00.000Z" },
       { trakt: 1, watchedAt: "2024-01-01T20:01:00.000Z" },
@@ -151,7 +177,7 @@ describe("history", () => {
       ...emptyLibrary,
       plays: { 1: requests.history.map((item) => item.watchedAt) },
     };
-    expect(buildRequests(plan(imp, library), selectedByDefault).history).toEqual([]);
+    expect(buildRequests(plan(imp, library)).history).toEqual([]);
   });
 
   it("reserves distinct minutes and consumes existing plays across film aliases", () => {
@@ -170,7 +196,7 @@ describe("history", () => {
     };
     const aliasPlan = (library: TraktLibrary) =>
       buildPlan(imp, matches, library, DEFAULT_OPTIONS, TZ);
-    const requests = buildRequests(aliasPlan(emptyLibrary), selectedByDefault);
+    const requests = buildRequests(aliasPlan(emptyLibrary));
     expect(requests.history).toEqual([
       { trakt: 1, watchedAt: "2024-01-01T20:00:00.000Z" },
       { trakt: 1, watchedAt: "2024-01-01T20:01:00.000Z" },
@@ -179,18 +205,66 @@ describe("history", () => {
       ...emptyLibrary,
       plays: { 1: ["2024-01-01T20:00:00.000Z"] },
     };
-    expect(buildRequests(aliasPlan(library), selectedByDefault).history).toEqual([
+    expect(buildRequests(aliasPlan(library)).history).toEqual([
       { trakt: 1, watchedAt: "2024-01-01T20:01:00.000Z" },
     ]);
     library.plays[1] = requests.history.map((item) => item.watchedAt);
-    expect(buildRequests(aliasPlan(library), selectedByDefault).history).toEqual([]);
+    expect(buildRequests(aliasPlan(library)).history).toEqual([]);
+  });
+
+  it("covers the selected alias on recheck and still offers the distinct unchecked viewing", () => {
+    const imp = makeImport({
+      diary: [diary(HEAT, "2024-01-01"), diary(OLD_BOY, "2024-01-01")],
+    });
+    const matches = { ...resolutions, [OLD_BOY]: heatMatch };
+    const onlySecond = { [HEAT]: false } as const;
+    const first = buildPlan(imp, matches, emptyLibrary, DEFAULT_OPTIONS, TZ, onlySecond);
+    const acknowledged = buildRequests(first).history;
+    expect(acknowledged).toEqual([{ trakt: 1, watchedAt: "2024-01-01T20:00:00.000Z" }]);
+
+    const library = { ...emptyLibrary, plays: { 1: acknowledged.map((play) => play.watchedAt) } };
+    const recheck = buildPlan(imp, matches, library, DEFAULT_OPTIONS, TZ, onlySecond);
+    expect(buildRequests(recheck).history).toEqual([]);
+    expect(find(recheck.films, OLD_BOY)).toMatchObject({ status: "synced", playsOnTrakt: 1 });
+    expect(find(recheck.films, HEAT)).toMatchObject({ status: "sync", playsOnTrakt: 0 });
+
+    const both = buildPlan(imp, matches, library, DEFAULT_OPTIONS, TZ);
+    expect(buildRequests(both).history).toEqual([
+      { trakt: 1, watchedAt: "2024-01-01T20:01:00.000Z" },
+    ]);
+  });
+
+  it("prioritizes exact matches over aliases that still need approval", () => {
+    const imp = makeImport({
+      diary: [diary(OLD_BOY, "2024-01-01"), diary(HEAT, "2024-01-01")],
+    });
+    const likelyAlias: Resolution = {
+      status: "matched",
+      confidence: "likely",
+      movie: { trakt: 1, slug: "heat-1995", title: "Heat", year: 1995 },
+    };
+    const library = { ...emptyLibrary, plays: { 1: ["2024-01-01T20:00:00.000Z"] } };
+    const result = buildPlan(
+      imp,
+      { ...resolutions, [OLD_BOY]: likelyAlias },
+      library,
+      DEFAULT_OPTIONS,
+      TZ,
+    );
+    expect(buildRequests(result).history).toEqual([]);
+    expect(find(result.films, HEAT).playsOnTrakt).toBe(1);
+    expect(find(result.films, OLD_BOY)).toMatchObject({
+      status: "sync",
+      needsReview: true,
+      playsOnTrakt: 0,
+    });
   });
 
   it("keeps many same-day viewings within their local day when noon onward is occupied", () => {
     const imp = makeImport({
       diary: Array.from({ length: 722 }, (_, i) => diary(HEAT, "2024-01-01", String(i))),
     });
-    const requests = buildRequests(plan(imp), selectedByDefault);
+    const requests = buildRequests(plan(imp));
     expect(requests.history).toHaveLength(722);
     expect(requests.history[720]).toEqual({ trakt: 1, watchedAt: "2024-01-01T19:59:00.000Z" });
     expect(new Set(requests.history.map((item) => item.watchedAt)).size).toBe(722);
@@ -204,7 +278,7 @@ describe("history", () => {
       const imp = makeImport({
         diary: [diary(HEAT, "2024-01-01", "a"), diary(HEAT, "2024-01-01", "b")],
       });
-      expect(buildRequests(plan(imp), selectedByDefault).history).toEqual([
+      expect(buildRequests(plan(imp)).history).toEqual([
         { trakt: 1, watchedAt: "2024-01-01T17:30:00.000Z" },
         { trakt: 1, watchedAt: "2024-01-01T17:29:00.000Z" },
       ]);
@@ -216,7 +290,7 @@ describe("history", () => {
   it("only sends one play for repeated copies of the same diary entry", () => {
     const entry = diary(HEAT, "2024-01-01", "same-entry");
     const imp = makeImport({ diary: [entry, entry] });
-    expect(buildRequests(plan(imp), selectedByDefault).history).toEqual([
+    expect(buildRequests(plan(imp)).history).toEqual([
       { trakt: 1, watchedAt: "2024-01-01T20:00:00.000Z" },
     ]);
   });
@@ -224,12 +298,12 @@ describe("history", () => {
   it("is idempotent: planning again after a sync adds nothing", () => {
     const imp = makeImport({ diary: [diary(DUNE, "2024-02-09"), diary(HEAT, "2023-12-31")] });
     const first = plan(imp);
-    const requests = buildRequests(first, selectedByDefault);
+    const requests = buildRequests(first);
     const library: TraktLibrary = { ...emptyLibrary, plays: {} };
     for (const item of requests.history) {
       library.plays[item.trakt] = [...(library.plays[item.trakt] ?? []), item.watchedAt];
     }
-    const second = buildRequests(plan(imp, library), selectedByDefault);
+    const second = buildRequests(plan(imp, library));
     expect(second.history).toEqual([]);
   });
 
@@ -251,6 +325,26 @@ describe("history", () => {
       { diaryId: null, date: "2020-05-05", watchedAt: "2020-05-05T19:00:00.000Z", undated: true },
     ]);
     expect(find(p.films, DUNE).status).toBe("synced");
+  });
+
+  it("keeps the undated alias available when only the diary alias is selected", () => {
+    const imp = makeImport({
+      diary: [diary(HEAT, "2024-01-01")],
+      watched: { [OLD_BOY]: { date: "2024-01-01" } },
+    });
+    const matches = { ...resolutions, [OLD_BOY]: heatMatch };
+    const options = { ...DEFAULT_OPTIONS, undated: true };
+    const onlyDiary = { [OLD_BOY]: false } as const;
+    const result = buildPlan(imp, matches, emptyLibrary, options, TZ, onlyDiary);
+    expect(find(result.films, OLD_BOY)).toMatchObject({ status: "sync", playsOnTrakt: 0 });
+    expect(buildRequests(result).history).toEqual([
+      { trakt: 1, watchedAt: "2024-01-01T20:00:00.000Z" },
+    ]);
+
+    const both = buildPlan(imp, matches, emptyLibrary, options, TZ);
+    expect(buildRequests(both).history).toEqual([
+      { trakt: 1, watchedAt: "2024-01-01T20:00:00.000Z" },
+    ]);
   });
 
   it("ignores future dates", () => {
@@ -282,7 +376,7 @@ describe("ratings", () => {
     expect(dune.ratingStatus).toBe("conflict");
     expect(dune.status).toBe("synced");
     expect(p.counts.ratingConflicts).toBe(1);
-    expect(buildRequests(p, selectedByDefault).ratings.map((r) => r.trakt)).toEqual([3]);
+    expect(buildRequests(p).ratings.map((r) => r.trakt)).toEqual([3]);
   });
 
   it("overwrites conflicts when asked", () => {
@@ -290,7 +384,7 @@ describe("ratings", () => {
     const dune = find(p.films, DUNE);
     expect(dune.ratingStatus).toBe("overwrite");
     expect(dune.rating?.previous).toBe(6);
-    expect(buildRequests(p, selectedByDefault).ratings).toContainEqual({
+    expect(buildRequests(p).ratings).toContainEqual({
       trakt: 2,
       rating: 7,
       ratedAt: undefined,
@@ -329,22 +423,24 @@ describe("review groups and selection", () => {
   });
 
   it("leaves likely matches out until the user confirms them", () => {
-    expect(buildRequests(p, selectedByDefault).history.map((h) => h.trakt)).toEqual([1]);
+    expect(buildRequests(p).history.map((h) => h.trakt)).toEqual([1]);
     expect(
-      buildRequests(p, () => true)
+      buildRequests(
+        buildPlan(imp, resolutions, emptyLibrary, DEFAULT_OPTIONS, TZ, { [OLD_BOY]: 4 }),
+      )
         .history.map((h) => h.trakt)
         .sort(),
     ).toEqual([1, 4]);
   });
 
   it("marks films without a resolution as unresolved", () => {
-    const unresolved = buildPlan(imp, {}, emptyLibrary, DEFAULT_OPTIONS, TZ);
+    const unresolved = buildPlan(imp, {}, emptyLibrary, DEFAULT_OPTIONS, TZ, { [HEAT]: 1 });
     expect(unresolved.films.every((f) => f.status === "unresolved")).toBe(true);
-    expect(buildRequests(unresolved, () => true).history).toEqual([]);
+    expect(buildRequests(unresolved).history).toEqual([]);
   });
 });
 
-describe("filmsToResolve", () => {
+describe("selectImportWork", () => {
   it("only includes films relevant to the chosen options", () => {
     const imp = makeImport({
       diary: [diary(HEAT, "2024-01-01")],
@@ -353,8 +449,8 @@ describe("filmsToResolve", () => {
       watched: { [OLD_BOY]: { date: "2020-01-01" } },
     });
     const keys = (o: Partial<PlanOptions>) =>
-      filmsToResolve(imp, { ...DEFAULT_OPTIONS, ...o })
-        .map((f) => f.key)
+      selectImportWork(imp, { ...DEFAULT_OPTIONS, ...o })
+        .films.map((f) => f.key)
         .sort();
     expect(keys({})).toEqual([DUNE, HEAT, PAST_LIVES].sort());
     expect(keys({ undated: true })).toEqual([DUNE, HEAT, OLD_BOY, PAST_LIVES].sort());

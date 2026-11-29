@@ -57,13 +57,28 @@ export interface Match {
   confidence: Exclude<MatchConfidence, "manual">;
 }
 
+/** A known title/year identifies an exact match only when it names one distinct Trakt ID. */
+export function indexExactIdentities(movies: TraktMovieRef[]): Map<string, Match> {
+  const identities = new Map<string, Match>();
+  for (const movie of movies) {
+    if (movie.year === null) continue;
+    const key = filmKey(movie.title, movie.year);
+    if (key.startsWith("|")) continue; // No title remains after normalization.
+    const existing = identities.get(key);
+    if (!existing) identities.set(key, { movie, confidence: "exact" });
+    else if (existing.movie.trakt !== movie.trakt)
+      identities.set(key, { ...existing, confidence: "likely" });
+  }
+  return identities;
+}
+
 /**
  * Choose the Trakt movie that best matches a Letterboxd title and year.
  *
  * "exact" means the titles match (ignoring case, accents and punctuation) and the year
- * is the same. "likely" covers off-by-one years (release dates differ between
- * databases), near-identical titles, and the top hit for the exact year when titles
- * differ (often a translated title). Likely matches are shown to the user for review.
+ * is known and the same, with one distinct Trakt ID. "likely" covers collisions,
+ * off-by-one years, near-identical titles, and the top hit for the exact year when
+ * display titles differ (often translations). Show likely matches for review.
  */
 export function pickBestMatch(
   title: string,
@@ -71,7 +86,11 @@ export function pickBestMatch(
   results: TraktMovieRef[],
   { yearFiltered = false }: { yearFiltered?: boolean } = {},
 ): Match | null {
-  let best: { movie: TraktMovieRef; score: number; exact: boolean } | null = null;
+  const identity =
+    year === null ? undefined : indexExactIdentities(results).get(filmKey(title, year));
+  if (identity) return identity;
+
+  let best: { movie: TraktMovieRef; score: number } | null = null;
 
   for (const [rank, movie] of results.entries()) {
     const t = titleScore(title, movie.title);
@@ -80,11 +99,7 @@ export function pickBestMatch(
     const closeYear = yearDelta != null && yearDelta <= 1;
 
     let score = 0;
-    let exact = false;
-    if (t === 1 && sameYear) {
-      score = 3;
-      exact = true;
-    } else if (t >= 0.97 && (sameYear || closeYear || year == null)) {
+    if (t >= 0.97 && (sameYear || closeYear || year == null)) {
       score = 2.5;
     } else if (t >= 0.8 && (sameYear || closeYear)) {
       score = 2 + t / 10;
@@ -94,11 +109,11 @@ export function pickBestMatch(
       score = 1;
     }
     score -= rank * 0.001;
-    if (score > 0 && (!best || score > best.score)) best = { movie, score, exact };
+    if (score > 0 && (!best || score > best.score)) best = { movie, score };
   }
 
   if (!best) return null;
-  return { movie: best.movie, confidence: best.exact ? "exact" : "likely" };
+  return { movie: best.movie, confidence: "likely" };
 }
 
 /** Letterboxd half-stars (0.5–5) → Trakt hearts (1–10). */
