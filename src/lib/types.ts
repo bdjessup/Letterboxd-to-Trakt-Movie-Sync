@@ -52,6 +52,9 @@ export type Resolution =
   | { status: "matched"; movie: TraktMovieRef; confidence: MatchConfidence }
   | { status: "not_found" };
 
+/** An explicit approval names the reviewed Trakt ID. False excludes this Letterboxd film. */
+export type ReviewDecisions = Record<string, number | false>;
+
 export interface TraktLibrary {
   /** Trakt id → every watched_at timestamp (ISO, UTC) in the user's history. */
   plays: Record<number, string[]>;
@@ -69,7 +72,8 @@ export interface Viewer {
   vip: boolean;
 }
 
-export type LibraryKind = "history" | "ratings" | "watchlist";
+export const LIBRARY_KINDS = ["history", "ratings", "watchlist"] as const;
+export type LibraryKind = (typeof LIBRARY_KINDS)[number];
 
 export type ActionKind = "history" | "rating" | "watchlist";
 

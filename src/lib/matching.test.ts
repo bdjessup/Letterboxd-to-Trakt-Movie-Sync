@@ -36,6 +36,16 @@ describe("similarity", () => {
 });
 
 describe("pickBestMatch", () => {
+  it("requires a known year and one distinct Trakt ID for exact confidence", () => {
+    const one = movie(1, "Dune", 1984);
+    const two = movie(2, "Dune", 1984);
+    expect(pickBestMatch("Dune", 1984, [one, one])?.confidence).toBe("exact");
+    expect(pickBestMatch("Dune", 1984, [one, two, one])?.confidence).toBe("likely");
+    expect(pickBestMatch("Dune", 1984, [two, one, two])?.confidence).toBe("likely");
+    expect(pickBestMatch("Dune", null, [{ ...one, year: null }])?.confidence).toBe("likely");
+    expect(pickBestMatch("!!!", 1984, [movie(2, "?", 1984)])?.confidence).toBe("likely");
+  });
+
   it("prefers an exact title and year over Trakt's ranking", () => {
     const results = [
       movie(1, "Dune: Part Two", 2024),

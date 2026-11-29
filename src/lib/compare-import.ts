@@ -1,8 +1,8 @@
-import type { ResolveBatchResult } from "@/server/resolve";
+import type { FilmQuery, ResolveBatchResult } from "@/server/resolve";
 import type { LibraryPage } from "@/server/trakt";
 import { CancelledError, callServer, chunk } from "./client-api";
+import { type PlanOptions, selectImportWork } from "./import-work";
 import { resolveFromLibrary } from "./library-matches";
-import { filmsToResolve, type PlanOptions } from "./plan";
 import { resolvePendingFilms } from "./resolve-pending";
 import { assertActive, type Progress } from "./sync-run";
 import type {
@@ -30,7 +30,7 @@ export async function compareImport({
   signal: AbortSignal;
   getResolutions: () => Record<string, Resolution>;
   readPage: (input: { kind: LibraryKind; page: number }) => Promise<Result<LibraryPage>>;
-  resolve: (films: Film[]) => Promise<Result<ResolveBatchResult>>;
+  resolve: (films: (Film & FilmQuery)[]) => Promise<Result<ResolveBatchResult>>;
   onResolved: (found: Record<string, Resolution>) => void;
   onProgress: (progress: Progress) => void;
 }): Promise<TraktLibrary> {
@@ -54,12 +54,7 @@ export async function compareImport({
     callServer(fn, { signal, idempotent: true, onWait: setWaiting });
   const emptyLibrary = (): TraktLibrary => ({ plays: {}, ratings: {}, watchlist: {} });
   const RESOLVE_BATCH = 8;
-  // 1. The user's Trakt library. Plays are also needed to tell whether a
-  //    watchlist film has already been watched.
-  const kinds: LibraryKind[] = [];
-  if (opts.history || opts.watchlist) kinds.push("history");
-  if (opts.ratings) kinds.push("ratings");
-  if (opts.watchlist) kinds.push("watchlist");
+  const { films: targets, libraryKinds: kinds } = selectImportWork(imported, opts);
 
   const lib = emptyLibrary();
   const libraryMovies: TraktMovieRef[] = [];
@@ -97,17 +92,14 @@ export async function compareImport({
     }
   }
 
-  // 2. Match films on Trakt (cached matches are reused).
   const cached = getResolutions();
-  const targets = filmsToResolve(imported, opts);
-  const reused = resolveFromLibrary(
-    targets.filter((film) => cached[film.key]?.status !== "matched"),
-    libraryMovies,
-  );
+  const { resolutions: reused, conflicts } = resolveFromLibrary(targets, libraryMovies, cached);
   if (signal.aborted) throw new CancelledError("Cancelled");
   if (Object.keys(reused).length) onResolved(reused);
   const known = { ...cached, ...reused };
-  const pending = targets.filter((f) => known[f.key]?.status !== "matched");
+  const pending = targets
+    .filter((film) => conflicts.has(film.key) || known[film.key]?.status !== "matched")
+    .map((film) => (conflicts.has(film.key) ? { ...film, exactIdentityConflict: true } : film));
   if (pending.length > 0) {
     report({
       label: "Matching films on Trakt",
@@ -121,9 +113,15 @@ export async function compareImport({
       await resolvePendingFilms({
         films: batch,
         signal,
-        resolve: (films) => resolve(films),
+        resolve,
         onWait: setWaiting,
         onResolved: (found) => {
+          for (const [key, resolution] of Object.entries(found)) {
+            const libraryCandidate = conflicts.get(key);
+            if (resolution.status === "not_found" && libraryCandidate) {
+              found[key] = { status: "matched", movie: libraryCandidate, confidence: "likely" };
+            }
+          }
           onResolved(found);
           done += Object.keys(found).length;
           report({ ...progress, done });

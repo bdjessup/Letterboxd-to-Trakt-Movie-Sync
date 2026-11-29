@@ -81,12 +81,10 @@ function Badges({ f }: { f: FilmPlan }) {
 
 export const FilmRow = memo(function FilmRow({
   f,
-  selected,
   onToggle,
   onMatch,
 }: {
   f: FilmPlan;
-  selected: boolean;
   onToggle: (key: string, selected: boolean) => void;
   onMatch: (f: FilmPlan) => void;
 }) {
@@ -105,7 +103,7 @@ export const FilmRow = memo(function FilmRow({
         {selectable && (
           <input
             type="checkbox"
-            checked={selected}
+            checked={f.selected}
             onChange={(e) => onToggle(f.film.key, e.target.checked)}
             className="size-[18px] cursor-pointer rounded accent-brand"
             aria-label={`Sync ${f.film.title}`}

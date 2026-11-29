@@ -1,13 +1,15 @@
-import { filmKey, pickBestMatch } from "@/lib/matching";
+import { filmKey, indexExactIdentities, pickBestMatch } from "@/lib/matching";
 import type { AppErrorInfo, ErrorCode, Resolution, TraktMovieRef } from "@/lib/types";
 import { searchMovies, type TraktApp, TraktError } from "./trakt";
 
 export interface FilmQuery {
   title: string;
   year: number | null;
+  /** The imported film has conflicting title/year evidence in the account's library. */
+  exactIdentityConflict?: boolean;
 }
 
-const CACHE_PREFIX = "https://edge-cache.invalid/resolve/v1/";
+const CACHE_PREFIX = "https://edge-cache.invalid/resolve/v2/";
 const CACHE_TTL_S = 60 * 60 * 24 * 30;
 
 function edgeCache(): Cache | undefined {
@@ -18,7 +20,7 @@ function edgeCache(): Cache | undefined {
   }
 }
 
-/** Exact matches don't change, so they're shared across users via Cloudflare's cache. */
+/** Share catalog matches whose search results establish a single exact identity. */
 async function readCached(key: string): Promise<TraktMovieRef | null> {
   try {
     const hit = await edgeCache()?.match(CACHE_PREFIX + encodeURIComponent(key));
@@ -55,7 +57,7 @@ export async function resolveFilm(
   film: FilmQuery,
 ): Promise<ResolveOutcome> {
   const key = filmKey(film.title, film.year);
-  const cached = await readCached(key);
+  const cached = film.exactIdentityConflict ? null : await readCached(key);
   if (cached)
     return { resolution: { status: "matched", movie: cached, confidence: "exact" }, calls: 0 };
 
@@ -66,14 +68,15 @@ export async function resolveFilm(
   if (match?.confidence !== "exact" && film.year != null) {
     calls++;
     const broader = await searchMovies(app, token, film.title, null);
-    const alt = pickBestMatch(film.title, film.year, broader);
-    if (alt && (!match || alt.confidence === "exact")) match = alt;
+    const identity = indexExactIdentities([...first, ...broader]).get(key);
+    match = identity ?? match ?? pickBestMatch(film.title, film.year, broader);
   }
 
   if (!match) return { resolution: { status: "not_found" }, calls };
-  if (match.confidence === "exact") await writeCached(key, match.movie);
+  const confidence = film.exactIdentityConflict ? "likely" : match.confidence;
+  if (confidence === "exact") await writeCached(key, match.movie);
   return {
-    resolution: { status: "matched", movie: match.movie, confidence: match.confidence },
+    resolution: { status: "matched", movie: match.movie, confidence },
     calls,
   };
 }
