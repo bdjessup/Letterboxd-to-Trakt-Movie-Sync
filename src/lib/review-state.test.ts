@@ -194,6 +194,19 @@ describe("saved Review decisions", () => {
     expect(await restoreReview()).toEqual({ imported: null, review: emptyReview() });
   });
 
+  it("keeps a concurrent manual correction and its approval when the same diary is refreshed", async () => {
+    const feed = { ...imported, feed: { username: "movie_fan", traktAccount: "viewer" } };
+    await saveImportReview(feed, initial);
+    const refreshing = await restoreReview();
+    await saveReview(feed, initial, { kind: "manual", key: film.key, movie: correction });
+    const newer = { ...feed, importedAt: "2025-03-03T12:00:00.000Z" };
+    await saveImportReview(newer, refreshing.review, feed);
+    expect(await restoreReview()).toEqual({
+      imported: newer,
+      review: matchFilm(initial, film.key, correction),
+    });
+  });
+
   it("keeps another tab's new approval when an in-flight Compare found a different movie", async () => {
     await saveImportReview(imported, initial);
     const comparing = await restoreReview();

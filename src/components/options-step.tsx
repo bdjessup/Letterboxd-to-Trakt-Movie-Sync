@@ -4,6 +4,7 @@ import { TRAKT_READS_PER_SECOND } from "@/lib/client-api";
 import { formatDuration, plural } from "@/lib/format";
 import { selectImportWork } from "@/lib/import-work";
 import { summarizeImport } from "@/lib/summary";
+import { CheckDiaryButton } from "./diary-source";
 import { ArrowRightIcon, CheckIcon, FilmIcon } from "./icons";
 import { Button, Card, Switch } from "./ui";
 
@@ -20,6 +21,9 @@ export function OptionsStep({ engine }: { engine: SyncEngine }) {
   if (!imported || !summary || !work) return null;
   const historyAvailable = summary.diaryEntries > 0 || summary.undated > 0;
   const nothingChosen = work.films.length === 0;
+  const feed = imported.feed;
+  const emptyFeed = feed && summary.diaryEntries === 0;
+  const canCheck = feed ? emptyFeed || options.history || options.ratings : !nothingChosen;
   const unmatched = work.films.filter((film) => resolutions[film.key]?.status !== "matched").length;
   const shortest = formatDuration((unmatched / TRAKT_READS_PER_SECOND) * 1000);
   const longest = formatDuration((unmatched / TRAKT_READS_PER_SECOND) * 2000);
@@ -35,7 +39,7 @@ export function OptionsStep({ engine }: { engine: SyncEngine }) {
           <p className="mt-2 text-sm text-ink-3">Bring everything, or just the parts you want.</p>
         </div>
         <Button variant="ghost" size="sm" onClick={startOver}>
-          Use a different file
+          Change source
         </Button>
       </div>
 
@@ -46,7 +50,9 @@ export function OptionsStep({ engine }: { engine: SyncEngine }) {
             {imported.sourceName}
           </p>
           <p className="mt-0.5 text-xs text-ink-3">
-            {plural(summary.films, "film")} found in your export
+            {feed
+              ? `Last read ${new Date(imported.importedAt).toLocaleString()} · ${plural(summary.diaryEntries, "public diary entry", "public diary entries")}`
+              : `${plural(summary.films, "film")} found in your export`}
           </p>
         </div>
         <span className="flex items-center gap-1 text-xs font-medium text-good">
@@ -65,7 +71,9 @@ export function OptionsStep({ engine }: { engine: SyncEngine }) {
               ? `${plural(summary.diaryEntries, "diary entry", "diary entries")}${
                   summary.rewatches ? ` (${plural(summary.rewatches, "rewatch", "rewatches")})` : ""
                 } become plays on the dates you logged.`
-              : "No diary entries in this export."
+              : feed
+                ? "No recent public film entries with watch dates."
+                : "No diary entries in this export."
           }
         />
         {options.history && summary.undated > 0 && (
@@ -86,7 +94,9 @@ export function OptionsStep({ engine }: { engine: SyncEngine }) {
           description={
             summary.ratings > 0
               ? `${plural(summary.ratings, "rating")}, converted from stars to Trakt's 1–10 scale.`
-              : "No ratings in this export."
+              : feed
+                ? "No ratings on these diary entries."
+                : "No ratings in this export."
           }
         />
         <Switch
@@ -97,22 +107,41 @@ export function OptionsStep({ engine }: { engine: SyncEngine }) {
           description={
             summary.watchlist > 0
               ? `${plural(summary.watchlist, "film")} added to your Trakt watchlist.`
-              : "No watchlist in this export."
+              : feed
+                ? "Use a Letterboxd export to sync your watchlist."
+                : "No watchlist in this export."
           }
         />
       </div>
 
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-ink-3">
-          {nothingChosen
-            ? "Choose a category with films to check."
-            : unmatched > 0
-              ? `Matching ${plural(unmatched, "film")} on Trakt takes ${estimate}. Trakt pauses can add time. Nothing is changed until you confirm.`
-              : "Nothing is changed on Trakt until you confirm."}
+          {emptyFeed
+            ? "Log a film in your public diary, then check again."
+            : nothingChosen
+              ? "Choose a category with films to check."
+              : unmatched > 0
+                ? `Matching ${plural(unmatched, "film")} on Trakt takes ${estimate}. Trakt pauses can add time. Nothing is changed until you confirm.`
+                : "Nothing is changed on Trakt until you confirm."}
         </p>
-        <Button size="lg" onClick={analyze} disabled={nothingChosen} className="shrink-0">
-          Check against Trakt <ArrowRightIcon className="size-4" />
-        </Button>
+        {feed ? (
+          <CheckDiaryButton
+            size="lg"
+            reading={engine.reading}
+            onClick={analyze}
+            disabled={!canCheck}
+            className="shrink-0"
+          />
+        ) : (
+          <Button
+            size="lg"
+            onClick={analyze}
+            disabled={nothingChosen || engine.reading !== null}
+            className="shrink-0"
+          >
+            Check against Trakt <ArrowRightIcon className="size-4" />
+          </Button>
+        )}
       </div>
     </Card>
   );

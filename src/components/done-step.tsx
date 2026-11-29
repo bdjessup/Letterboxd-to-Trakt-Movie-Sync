@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import type { SyncEngine } from "@/hooks/use-sync-engine";
 import { formatNumber, listJoin, plural } from "@/lib/format";
 import type { Viewer } from "@/lib/types";
+import { CheckDiaryButton } from "./diary-source";
 import { AlertIcon, CheckIcon, ExternalIcon, RefreshIcon } from "./icons";
 import { Alert, Button, Card, LinkButton } from "./ui";
 
@@ -117,11 +118,15 @@ export function DoneStep({ engine, viewer }: { engine: SyncEngine; viewer: Viewe
         <LinkButton href={historyUrl} target="_blank" rel="noopener noreferrer">
           Open Trakt history <ExternalIcon className="size-4" />
         </LinkButton>
-        <Button variant="secondary" onClick={analyze}>
-          <RefreshIcon className="size-4" /> Check again
-        </Button>
+        {engine.imported?.feed ? (
+          <CheckDiaryButton variant="secondary" onClick={analyze} reading={engine.reading} />
+        ) : (
+          <Button variant="secondary" onClick={analyze} disabled={engine.reading !== null}>
+            <RefreshIcon className="size-4" /> Check again
+          </Button>
+        )}
         <Button variant="ghost" onClick={startOver}>
-          Start over
+          Change source
         </Button>
       </div>
       {success && outcome.attempted > 0 && (

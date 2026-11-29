@@ -4,7 +4,8 @@ import type { SyncEngine } from "@/hooks/use-sync-engine";
 export function SiteFooter({ engine }: { engine: SyncEngine }) {
   const [confirming, setConfirming] = useState(false);
   const hasSavedData =
-    engine.hydrated && (engine.imported !== null || Object.keys(engine.resolutions).length > 0);
+    engine.hydrated &&
+    (engine.imported !== null || engine.diaryProfile || Object.keys(engine.resolutions).length > 0);
 
   return (
     <footer className="mt-16 border-t border-line">
@@ -20,7 +21,7 @@ export function SiteFooter({ engine }: { engine: SyncEngine }) {
             (confirming ? (
               <span className="flex max-w-sm flex-wrap items-center gap-x-3">
                 <span className="w-full text-ink-2">
-                  Remove this browser's export and saved matches?
+                  Remove this browser's imports, saved profiles and matches?
                 </span>
                 <button
                   type="button"

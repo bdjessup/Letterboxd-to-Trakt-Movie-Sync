@@ -13,6 +13,7 @@ import { formatNumber, listJoin, plural } from "@/lib/format";
 import { normalizeTitle } from "@/lib/matching";
 import { countRequests, type FilmPlan, type ReviewGroup, reviewGroup } from "@/lib/plan";
 import type { TraktMovieRef } from "@/lib/types";
+import { CheckDiaryButton } from "./diary-source";
 import { FilmRow } from "./film-row";
 import { ArrowLeftIcon, ArrowRightIcon, SearchIcon } from "./icons";
 import { MatchDialog } from "./match-dialog";
@@ -102,6 +103,8 @@ export function ReviewStep({ engine }: { engine: SyncEngine }) {
   const selectable = visible.filter((f) => f.status === "sync");
   const allSelected = selectable.length > 0 && selectable.every((film) => film.selected);
   const conflicts = plan.counts.ratingConflicts;
+  const diaryChecked =
+    engine.imported?.feed && plan.counts.upToDate === plan.films.length && !conflicts;
 
   const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -128,11 +131,13 @@ export function ReviewStep({ engine }: { engine: SyncEngine }) {
               Review changes
             </h2>
             <p className="mt-1 text-sm text-ink-3">
-              Nothing has been sent yet. Untick anything you'd rather leave out.
+              {engine.imported?.feed
+                ? `Recent diary entries from @${engine.imported.feed.username}. Use an export for older entries and your watchlist.`
+                : "Nothing has been sent yet. Untick anything you'd rather leave out."}
             </p>
           </div>
           <Button variant="ghost" size="sm" onClick={backToOptions}>
-            <ArrowLeftIcon className="size-4" /> Back
+            <ArrowLeftIcon className="size-4" /> {engine.imported?.feed ? "Options" : "Back"}
           </Button>
         </div>
 
@@ -296,18 +301,28 @@ export function ReviewStep({ engine }: { engine: SyncEngine }) {
               <>
                 <span className="font-medium text-ink">Ready:</span> {listJoin(summaryParts)}
               </>
+            ) : diaryChecked ? (
+              "No new changes for these diary entries."
             ) : (
               "Nothing selected to sync."
             )}
           </p>
-          <Button
-            size="lg"
-            onClick={sync}
-            disabled={total === 0}
-            className="w-full shrink-0 sm:w-auto"
-          >
-            Sync to Trakt <ArrowRightIcon className="size-4" />
-          </Button>
+          {diaryChecked ? (
+            <CheckDiaryButton
+              variant="secondary"
+              reading={engine.reading}
+              onClick={engine.actions.analyze}
+            />
+          ) : (
+            <Button
+              size="lg"
+              onClick={sync}
+              disabled={total === 0}
+              className="w-full shrink-0 sm:w-auto"
+            >
+              Sync to Trakt <ArrowRightIcon className="size-4" />
+            </Button>
+          )}
         </div>
       </div>
 

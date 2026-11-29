@@ -3,12 +3,12 @@ import { ChevronDownIcon } from "./icons";
 
 const QUESTIONS: { q: string; a: ReactNode }[] = [
   {
-    q: "Does this sync in both directions automatically?",
-    a: "This tool imports Letterboxd data into Trakt when you run it. It doesn't change your Letterboxd account or run in the background. Download a fresh Letterboxd export and run another check whenever you're ready to update Trakt.",
+    q: "How do I keep Trakt up to date?",
+    a: "Enter your public Letterboxd username once, then choose “Check recent diary” when you return to this browser. Each check reads the latest feed and compares it with Trakt. You approve the changes. Checks run while the site is open. If older entries have dropped out of the feed, a fresh export can fill the gap.",
   },
   {
     q: "Do I need to upload my Trakt data too?",
-    a: "No. Connect your Trakt account and the app reads your existing history, ratings and watchlist directly. You only need the ZIP export from Letterboxd's Settings, under Data.",
+    a: "Connect Trakt and the app reads your existing library directly. Use your Letterboxd username for recent public diary entries and their ratings. For older or private entries, films marked watched without a diary date, all current ratings and your watchlist, use the ZIP from Letterboxd's data settings.",
   },
   {
     q: "Will this create duplicate plays?",
@@ -28,7 +28,7 @@ const QUESTIONS: { q: string; a: ReactNode }[] = [
   },
   {
     q: "Where is my data stored?",
-    a: "Your export is read and saved in this browser so you can resume later. The site doesn't store your movie library on a server. Film titles are sent to Trakt to find matches, and only approved changes are added to your account. Your Trakt sign-in stays in an encrypted, HTTP-only cookie. You can sign out or clear saved browser data at any time.",
+    a: "Exports are read in this browser. When you check a public diary, the server requests that profile's feed from Letterboxd. Your saved profile, import and film matches stay in this browser. Film titles go to Trakt for matching, and you approve each sync. Your Trakt sign-in stays in an encrypted, HTTP-only cookie. Use Clear saved data to remove your local copies.",
   },
   {
     q: "How long does an import take?",

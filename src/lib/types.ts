@@ -28,6 +28,8 @@ export interface FilmRating extends DatedFilm {
 export interface LetterboxdImport {
   sourceName: string;
   importedAt: string;
+  /** Present for a public diary. Exports saved by earlier versions have no feed. */
+  feed?: { username: string; traktAccount: string; possibleGap?: boolean };
   films: Record<string, Film>;
   diary: DiaryEntry[];
   /** Current rating per film (ratings.csv, falling back to the latest rated diary entry). */

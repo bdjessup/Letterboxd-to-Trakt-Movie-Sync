@@ -2,7 +2,7 @@ import type { Stage } from "@/hooks/use-sync-engine";
 import { CheckIcon } from "./icons";
 import { cx } from "./ui";
 
-const STEPS = ["Upload", "Choose", "Review", "Sync"] as const;
+const STEPS = ["Source", "Choose", "Review", "Sync"] as const;
 
 const STAGE_INDEX: Record<Stage, number> = {
   upload: 0,
