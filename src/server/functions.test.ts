@@ -32,6 +32,7 @@ vi.mock("./session", () => ({
   clearSession: vi.fn(),
   oauthClient: vi.fn(),
   readSession: vi.fn(),
+  requestOrigin: () => "https://example.com",
   traktApp: () => ({ clientId: "client", apiUrl: "https://api.trakt.tv" }),
   withAccessToken: vi.fn(),
 }));

@@ -4,29 +4,38 @@ import type { ReactNode } from "react";
 import { getAppState } from "@/server/functions";
 import appCss from "@/styles.css?url";
 
-const TITLE = "Letterboxd → Trakt";
+const TITLE = "Import Letterboxd to Trakt: diary, ratings and watchlist";
 const DESCRIPTION =
   "Copy your Letterboxd diary, ratings and watchlist to Trakt. Rewatches included, no duplicates, nothing stored.";
 
 export const Route = createRootRoute({
   loader: () => getAppState(),
-  head: () => ({
-    meta: [
-      { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { title: TITLE },
-      { name: "description", content: DESCRIPTION },
-      { name: "color-scheme", content: "light dark" },
-      { property: "og:title", content: TITLE },
-      { property: "og:description", content: DESCRIPTION },
-      { property: "og:type", content: "website" },
-    ],
-    links: [
-      { rel: "stylesheet", href: appCss },
-      { rel: "icon", href: "/favicon.ico", sizes: "32x32" },
-      { rel: "icon", href: "/icon.svg", type: "image/svg+xml" },
-    ],
-  }),
+  head: ({ loaderData }) => {
+    // Built from the request origin so these follow the site to any domain.
+    const url = loaderData?.origin ? new URL("/", loaderData.origin).toString() : undefined;
+    return {
+      meta: [
+        { charSet: "utf-8" },
+        { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+        { title: TITLE },
+        { name: "description", content: DESCRIPTION },
+        { name: "color-scheme", content: "light dark" },
+        { property: "og:title", content: TITLE },
+        { property: "og:description", content: DESCRIPTION },
+        { property: "og:type", content: "website" },
+        ...(url ? [{ property: "og:url", content: url }] : []),
+        { name: "twitter:card", content: "summary" },
+        { name: "twitter:title", content: TITLE },
+        { name: "twitter:description", content: DESCRIPTION },
+      ],
+      links: [
+        { rel: "stylesheet", href: appCss },
+        { rel: "icon", href: "/favicon.ico", sizes: "32x32" },
+        { rel: "icon", href: "/icon.svg", type: "image/svg+xml" },
+        ...(url ? [{ rel: "canonical", href: url }] : []),
+      ],
+    };
+  },
   shellComponent: RootDocument,
   component: Outlet,
 });

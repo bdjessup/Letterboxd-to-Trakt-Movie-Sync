@@ -3,7 +3,14 @@ import type { AppErrorInfo, Resolution, Result, TraktMovieRef, Viewer } from "@/
 import { ConfigError, getEnv } from "./env";
 import { FeedError, fetchDiaryFeed } from "./letterboxd-feed";
 import { type ResolveBatchResult, resolveBatch } from "./resolve";
-import { clearSession, oauthClient, readSession, traktApp, withAccessToken } from "./session";
+import {
+  clearSession,
+  oauthClient,
+  readSession,
+  requestOrigin,
+  traktApp,
+  withAccessToken,
+} from "./session";
 import {
   fetchLibraryPage,
   type LibraryPage,
@@ -68,19 +75,22 @@ async function measuredRead<T>(
 export interface AppState {
   viewer: Viewer | null;
   configured: boolean;
+  /** The site's public origin, for canonical and Open Graph URLs. */
+  origin: string;
 }
 
 export const getAppState = createServerFn({ method: "GET" }).handler(
   async (): Promise<AppState> => {
+    const origin = requestOrigin();
     let env: ReturnType<typeof getEnv>;
     try {
       env = getEnv();
     } catch (err) {
       console.error(err);
-      return { viewer: null, configured: false };
+      return { viewer: null, configured: false, origin };
     }
     const session = await readSession(env);
-    return { viewer: session?.viewer ?? null, configured: true };
+    return { viewer: session?.viewer ?? null, configured: true, origin };
   },
 );
 

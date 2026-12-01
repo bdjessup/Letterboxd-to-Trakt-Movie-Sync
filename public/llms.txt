@@ -1,0 +1,52 @@
+# Letterboxd to Trakt
+
+> A free web app that copies your Letterboxd diary, ratings and watchlist to Trakt. Rewatches are included, duplicates are skipped, and you review every change before it syncs. An independent tool, not affiliated with Letterboxd or Trakt.
+
+- [Letterboxd to Trakt](https://letterboxd-to-trakt.benjaminjessup.workers.dev/): the app, with how it works and the FAQ
+
+## What it does
+
+- Watch history, rewatches included: every diary entry becomes a Trakt play on the date you logged it.
+- No duplicates: your Trakt history is read first. A diary entry is skipped when that film already has a play on the same day in your Trakt time zone, and each existing play covers only one entry, so separate rewatches are preserved.
+- Ratings: Letterboxd half-stars double to Trakt's 1 to 10 scale (3.5 stars becomes 7). A different rating already on Trakt is kept unless you choose to replace it.
+- Watchlist: films go to your Trakt watchlist unless they're already there or already watched.
+- Optional: films marked watched without a diary date can be added, dated to the day you marked them watched. They're left out by default.
+- Review first: changes are grouped into To sync, Check matches (uncertain title or year matches, left out until you approve them), Not found (fix by searching Trakt by hand) and Up to date.
+- Resumable: progress and film matches are saved in your browser, so a reload or reconnect picks up where you left off.
+
+## How it works
+
+1. Connect your Trakt account: sign in on Trakt and give the app permission to update your library. No new account is needed.
+2. Choose your Letterboxd source: enter your public Letterboxd username for recent diary entries and their ratings, or use the export ZIP from Letterboxd's data settings for your full library.
+3. Choose what to include, check the film matches and approve the changes, then sync.
+
+The export is read in your browser and never uploaded. The app reads your existing Trakt history, ratings and watchlist, matches each film with Trakt's search, works out the changes and shows them for review. Approved changes are sent to Trakt within its request limits.
+
+## FAQ
+
+### How do I keep Trakt up to date?
+Enter your public Letterboxd username once, then choose "Check recent diary" when you return in the same browser. Each check reads the latest feed and compares it with Trakt, and you approve the changes. Checks run while the site is open. If older entries have dropped out of the feed, a fresh export can fill the gap.
+
+### Do I need to upload my Trakt data too?
+Connect Trakt and the app reads your existing library directly. Use your Letterboxd username for recent public diary entries and their ratings. For older or private entries, films marked watched without a diary date, all current ratings and your watchlist, use the ZIP from Letterboxd's data settings.
+
+### Will this create duplicate plays?
+Before syncing, the app checks your Trakt history. It skips a diary entry when that film already has a play on the same day in your Trakt time zone. Each existing play covers one diary entry, so separate rewatches are preserved.
+
+### Will my existing ratings or watch history be replaced?
+Existing plays stay in place. If Trakt already has a different rating, it's kept unless you choose to replace it. You choose whether to include ratings and your watchlist.
+
+### What happens when a film match is uncertain?
+Letterboxd exports use titles and years, so translated titles, re-releases and shorts may need a check. Uncertain matches are left out until you approve them, and you can choose a film manually when no match is found.
+
+### Where is my data stored?
+Exports are read in your browser. When you check a public diary, the server requests that profile's feed from Letterboxd. Your saved profile, import and film matches stay in your browser. Film titles go to Trakt for matching. Your Trakt sign-in stays in an encrypted, HTTP-only cookie, and nothing about your library is stored on the server.
+
+### How long does an import take?
+The first check takes longer because each film needs a match. Large libraries can take tens of minutes. Matches are saved in your browser, so later imports are faster. Keep the tab open while a check or sync is running.
+
+## Limitations
+
+- Letterboxd exports contain titles and years, not TMDB or IMDb IDs, so matching relies on Trakt's search.
+- Free Trakt accounts have item limits on some lists. When Trakt reports a limit, the app says so and skips that list.
+- TV shows and episodes aren't synced. Letterboxd only tracks films.

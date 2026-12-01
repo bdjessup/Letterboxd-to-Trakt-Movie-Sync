@@ -31,6 +31,11 @@ export interface SessionData {
   viewer: Viewer;
 }
 
+/** The origin the current request was made to, e.g. https://example.com. */
+export function requestOrigin(): string {
+  return getRequestUrl().origin;
+}
+
 export function isSecureRequest(): boolean {
   return getRequestUrl().protocol === "https:";
 }
