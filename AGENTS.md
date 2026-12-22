@@ -1,11 +1,15 @@
 # Letterboxd-to-Trakt-Movie-Sync
 
-[Notion](https://app.notion.com/p/3ff212519f4a81ef90d1e455416c2bfe) is the documentation source of truth.
+## Documentation
 
-- Read it before behavior changes. Update it in the same task for changes to behavior, setup/run steps, environment names, architecture, data/migrations, integrations, or releases/deployments.
-- If unavailable, list exact page updates under `## Notion updates needed` in the PR.
-- Keep durable docs there, not in parallel repo docs. Code comments and README quick starts are fine.
+<!-- home-repo:docs-policy start -->
+- Project docs live in this repo as Markdown. Start at `docs/README.md`, which lists every doc.
+- Read the docs for the area you're changing first. In the same PR, update them for changes to behavior, setup/run steps, environment names, architecture, data/migrations, integrations, or releases/deployments. If no doc fits, add one in `docs/` and list it in `docs/README.md`.
+- If a doc and the code disagree, go by the code and fix the doc.
+- Plans and roadmaps go in `docs/plans/`. Update or delete them when the work ships. Don't keep a changelog; pull requests and git history are the record.
+- Notion only holds trackers that bots write across all repos, such as changelogs, release status and usage numbers. Don't write docs there, and don't copy those trackers here.
 - Never include secret values.
+<!-- home-repo:docs-policy end -->
 
 ## Checks and deploys
 
