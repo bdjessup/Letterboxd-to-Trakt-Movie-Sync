@@ -25,7 +25,7 @@ The ZIP or a single CSV is parsed in the browser by `src/lib/letterboxd.ts` and 
 
 ### Public diary
 
-A returning user can enter a public Letterboxd username or profile URL and choose **Check recent diary**. The Worker (`src/server/letterboxd-feed.ts`) reads that profile's public RSS feed and returns normalized film data. The usual comparison and review follow.
+A signed-in user can enter a public Letterboxd username or profile URL and choose **Check recent diary**. The Worker (`src/server/letterboxd-feed.ts`) reads that profile's public RSS feed and returns normalized film data. If the feed has films to compare, the comparison starts straight away with the saved options, and the usual review follows.
 
 - The Worker takes only a validated username and builds the feed URL itself. It doesn't follow redirects, stops after 15 seconds and refuses feeds over 4 MiB.
 - The feed supplies watch dates, separate rewatches, and ratings attached to dated film entries. TV entries are skipped.
@@ -52,7 +52,7 @@ A category with nothing in it is not read at all. For example, a file with only 
 
 Each film ends up as `exact`, `likely`, `manual` or not found. The rules are in `src/lib/matching.ts`, `src/lib/library-matches.ts` and `src/server/resolve.ts`.
 
-1. **Saved matches** from earlier runs in this browser are reused. Manual choices are never replaced by automatic ones.
+1. **Saved matches** from earlier runs in this browser are reused. Manual matches are never replaced by automatic ones. Films saved as not found, including ones the user marked **It's not on Trakt**, are looked up again.
 2. **The Trakt library** comes next. A film already returned in a history, ratings or watchlist page is reused without a search when its normalized title and year name one Trakt ID.
 3. **Trakt search** handles what is left: first with the year, then without it if that gave no exact match, to catch off-by-one release years. That is one or two reads per film.
 
@@ -101,7 +101,7 @@ Films are grouped into **To sync**, **Check matches**, **Not found** and **Up to
 - An approval stores the Trakt ID that was approved, not just a tick. If the match later changes to another film, the old approval doesn't carry over.
 - `false` records that the user left the film out.
 - A manual match and its approval are saved in one IndexedDB transaction, so a reload can't restore one without the other.
-- Loading a different source clears decisions but keeps matches. Refreshing the same diary keeps both.
+- Loading an export, even the same one again, or a different diary clears decisions but keeps matches. Refreshing the same diary keeps both.
 - Saves merge with edits made in another tab rather than overwriting them. See `src/lib/review-state.ts`.
 
 ## Writing to Trakt
@@ -124,4 +124,4 @@ Large first imports can take tens of minutes because of Trakt's read limit. Late
 
 ## Tests
 
-The rules above are covered by `plan.test.ts`, `matching.test.ts`, `match-confidence.test.ts`, `library-matches.test.ts`, `resolve-pending.test.ts`, `review-state.test.ts` and `sync-runs.test.ts` in `src/lib/`, and by `resolve.test.ts` and `letterboxd-feed.test.ts` in `src/server/`. `sync-runs.test.ts` runs whole comparisons and writes with fake adapters, so change it when the order, batching or recovery rules change.
+The rules above are covered by `plan.test.ts`, `matching.test.ts`, `match-confidence.test.ts`, `library-matches.test.ts`, `resolve-pending.test.ts`, `review-state.test.ts`, `letterboxd.test.ts`, `dates.test.ts`, `client-api.test.ts` and `sync-runs.test.ts` in `src/lib/`, and by `resolve.test.ts`, `letterboxd-feed.test.ts` and `trakt.test.ts` in `src/server/`. `sync-runs.test.ts` runs whole comparisons and writes with fake adapters, so change it when the order, batching or recovery rules change.

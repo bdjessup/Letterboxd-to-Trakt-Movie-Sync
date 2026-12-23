@@ -1,6 +1,6 @@
 # Architecture
 
-A TanStack Start app (React 19, TypeScript, Tailwind CSS) running on one Cloudflare Worker. The browser does the import, planning and progress. The Worker holds the Trakt tokens and makes every call to Trakt and Letterboxd. Nothing about a user's library is stored on the server.
+A TanStack Start app (React 19, TypeScript, Tailwind CSS) running on one Cloudflare Worker. The browser does the import, planning and progress. The Worker makes every call to Trakt and Letterboxd. Trakt tokens sit in an encrypted cookie that only the Worker can read. Nothing about a user's library is stored on the server.
 
 ## Code map
 
@@ -36,7 +36,7 @@ A TanStack Start app (React 19, TypeScript, Tailwind CSS) running on one Cloudfl
 - The scopes are `public offline_access`. Sign-in pages and tokens are on `auth.trakt.tv`, and the API is on `api.trakt.tv`.
 - PKCE means sign-in doesn't need the client secret. `TRAKT_CLIENT_SECRET` is optional and is only sent when refreshing or revoking a token.
 - Tokens and the basic profile live in an encrypted, `HttpOnly`, `SameSite=Lax` cookie that lasts 90 days. The access token never reaches browser code.
-- Tokens are refreshed 10 minutes before they expire, and once more if Trakt answers 401. A 401 means the request wasn't applied, so repeating it is safe even for a write.
+- Tokens are refreshed on the next Trakt call once they have expired or have less than 10 minutes left, and once more if Trakt answers 401. A 401 means the request wasn't applied, so repeating it is safe even for a write.
 - The OAuth code works once, so the profile lookup after it can wait up to 60 seconds for a rate limit instead of sending the user through sign-in again.
 - Signing out revokes the token at Trakt and clears the cookie. A failed revocation doesn't block signing out.
 
@@ -45,10 +45,10 @@ A TanStack Start app (React 19, TypeScript, Tailwind CSS) running on one Cloudfl
 Trakt's standard limit is 500 reads per five minutes for each user. The app stays under it by giving each Trakt account one shared budget.
 
 - `ReadBudget` is a SQLite-backed Durable Object, bound as `TRAKT_READ_BUDGET`. There is one instance per account, named by a SHA-256 hash of the client ID, API address and account. It stores only two timestamps: when the next read may start, and when a pause ends. It holds no tokens, imports or library data.
-- Every signed-in read reserves a slot first, 667 ms apart. That covers library pages, matching, manual searches and retries. Idle time doesn't build up credit for a later burst.
+- Library pages, matching, manual searches and their retries each reserve a slot first, 667 ms apart. The profile lookup during sign-in and all writes are outside the budget. Idle time doesn't build up credit for a later burst.
 - Because the budget is shared, several tabs and Worker instances for one account can't add up to more than the limit. Other apps using the same Trakt account are outside it, so a 429 can still happen.
-- When Trakt answers 429, the pause it asks for is stored in the budget and applies to all of that account's reads.
-- The Worker waits for a slot for at most 10 seconds. Anything longer goes back to the browser, which shows a countdown and can be cancelled. The browser waits up to five minutes at a time and gives up after 12 pauses in one call.
+- When Trakt answers one of these reads with 429, the pause it asks for is stored in the budget and applies to all of that account's reads.
+- The Worker waits for a slot for at most 10 seconds. A longer wait, or any pause Trakt asked for, goes back to the browser. A comparison shows a countdown and can be cancelled. It waits up to five minutes at a time and gives up after 12 pauses in one call. A manual search shows the message and doesn't retry by itself.
 - Matching runs up to four films at once in a batch. After a failure it starts no new films but lets the ones in progress finish.
 - Reads are retried after network and server errors. Writes are not. See [how-sync-works.md](how-sync-works.md#writing-to-trakt).
 
@@ -66,7 +66,7 @@ IndexedDB database `letterboxd-to-trakt`, store `state`:
 | `diaryProfile:<account>` | The Letterboxd username last used with that Trakt account |
 
 - Every value carries a version, currently 2, set by `VERSION` in `src/lib/storage.ts`. Raise it only for an incompatible change, because older data is then ignored.
-- The older separate `resolutions` and `selection` keys are still read when there is no `review` value. Manual matches and exclusions carry over. Old ticks don't, because they never recorded which film was approved.
+- The older separate `resolutions` and `selection` keys are still read when there is no `review` value. Manual matches carry over. Every film with an old selection, ticked or not, starts left out, because old ticks never recorded which film was approved.
 - New matches are saved about once a second during a comparison.
 - **Change source** removes the current import and decisions but keeps matches. **Clear saved data** removes everything.
 - If IndexedDB isn't available, the app still works but can't resume after a reload.

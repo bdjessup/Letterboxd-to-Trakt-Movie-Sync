@@ -20,7 +20,7 @@ More detail is in [docs/README.md](docs/README.md).
 
 1. The export is parsed **in the browser**. It's never uploaded anywhere. `diary.csv`, `ratings.csv`, `watched.csv` and `watchlist.csv` are read; the `deleted/`, `orphaned/`, `likes/` and `lists/` folders are ignored.
 2. The Worker reads your Trakt history, ratings and watchlist page by page.
-3. Each film is matched with Trakt's search, filtered by year first and then without the year to catch off-by-one release dates. Exact matches are cached at the edge for 30 days and shared between users.
+3. Films without a saved match or an exact match in your Trakt library are looked up with Trakt's search, filtered by year first and then without the year to catch off-by-one release dates. Exact matches are cached at the edge for 30 days and shared between users.
 4. The app works out the changes (`src/lib/plan.ts`) and shows them for review.
 5. Approved changes are sent in batches of 100, at most one write per second.
 
@@ -28,7 +28,7 @@ Trakt allows each user 500 reads per five minutes and one write per second. Read
 
 ## Security and privacy
 
-- Trakt tokens never reach the browser. They're kept in an encrypted (AES-256-CBC + HMAC), `HttpOnly`, `SameSite=Lax` session cookie, refreshed before they expire, and revoked on sign-out.
+- Trakt tokens never reach the browser. They're kept in an encrypted (AES-256-CBC + HMAC), `HttpOnly`, `SameSite=Lax` session cookie, refreshed when they have expired or are about to, and revoked on sign-out.
 - OAuth uses a one-time `state` value to prevent login CSRF. Server functions are protected by TanStack Start's CSRF middleware.
 - The server calls fixed Trakt endpoints and fetches public diary feeds from Letterboxd using a validated username.
 - Responses carry a Content Security Policy, `X-Frame-Options: DENY`, `nosniff`, HSTS and related headers.
