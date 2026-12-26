@@ -4,8 +4,6 @@ Copy your Letterboxd diary, ratings and watchlist to [Trakt](https://trakt.tv). 
 
 Built with [TanStack Start](https://tanstack.com/start) and deployed to [Cloudflare Workers](https://developers.cloudflare.com/workers/).
 
-More detail is in [docs/README.md](docs/README.md).
-
 ## What it does
 
 - **Watch history, rewatches included.** Every diary entry becomes a play on the date you logged it.
@@ -24,7 +22,7 @@ More detail is in [docs/README.md](docs/README.md).
 4. The app works out the changes (`src/lib/plan.ts`) and shows them for review.
 5. Approved changes are sent in batches of 100, at most one write per second.
 
-Trakt allows each user 500 reads per five minutes and one write per second. Reads are spaced to about three every two seconds for each Trakt account, and the app pauses when Trakt asks it to (HTTP 429). Writes are never retried after an ambiguous failure, because they could already have been applied. Running the check again shows what landed. [How the sync works](docs/how-sync-works.md) has the full rules.
+Trakt allows each user 500 reads per five minutes and one write per second. Reads are spaced to about three every two seconds for each Trakt account, and the app pauses when Trakt asks it to (HTTP 429). Writes are never retried after an ambiguous failure, because they could already have been applied. Running the check again shows what landed. [Decisions](docs/decisions.md) has the reasons behind the rules.
 
 ## Security and privacy
 
@@ -114,17 +112,9 @@ TRAKT_WEB_URL=http://localhost:4010
 | `npm run build` | Production build |
 | `npm run deploy` | Build and deploy with Wrangler |
 
-```
-src/
-  routes/            Pages and the OAuth routes (api/auth/login, api/auth/callback)
-  server/            Worker-only code: Trakt client, session, validation, server functions
-  lib/               Shared logic: export parsing, matching, the sync plan, dates
-  hooks/             useSyncEngine, which runs analyze and sync in the browser
-  components/        UI
-scripts/mock-trakt.mjs
-```
-
 The logic that decides what gets synced lives in `src/lib/plan.ts` and `src/lib/plan-history.ts`, and is covered by `src/lib/plan.test.ts`.
+
+[Deployment](docs/deployment.md) covers automatic deploys, the Durable Object and custom domains.
 
 ## Limitations
 
